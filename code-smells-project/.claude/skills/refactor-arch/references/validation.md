@@ -1,0 +1,262 @@
+# Validação da refatoração (Fase 3)
+
+Como provar que a aplicação refatorada sobe e que os endpoints originais continuam respondendo. A validação faz **a mesma sequência de requisições** duas vezes: contra a versão original, antes de qualquer edição, e contra a versão refatorada. Depois compara as respostas.
+
+Os comandos são para `bash`. No Windows, o Claude Code usa o Git Bash.
+
+**Duas armadilhas do ambiente:**
+
+- **Cada chamada da ferramenta Bash é um shell novo.** Variáveis e `export` não passam de uma chamada para a outra. Por isso cada rodada é executada por **um script** (seção 6), numa chamada só, e os caminhos aparecem por extenso em cada comando.
+- **No Windows, as ferramentas `Read` e `Write` não entendem caminhos `/tmp/...` do Git Bash.** Use o caminho em formato Windows que o `cygpath -m` devolve (seção 1), ou crie os arquivos pelo próprio bash (heredoc).
+
+## Sumário
+
+1. Pasta de trabalho e cópia de segurança do código
+2. Inventário de rotas
+3. Plano de requisições
+4. Ambiente de execução
+5. Isolar os dados do usuário
+6. O script de rodada
+7. Rodada "antes"
+8. Rodada "depois"
+9. Comparação
+10. Reauditoria estática
+11. Limpeza
+12. Resumo da Fase 3
+
+---
+
+## 1. Pasta de trabalho e cópia de segurança do código
+
+Crie uma pasta **nova**, fora do projeto, com data e hora no nome, e copie o código-fonte original para ela antes de qualquer edição:
+
+```bash
+WORK="${TMPDIR:-/tmp}/refactor-arch-$(basename "$PWD")-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$WORK/before" "$WORK/after" "$WORK/backup-dados" "$WORK/backup-codigo"
+tar --exclude=node_modules --exclude=.venv --exclude=venv --exclude=__pycache__ \
+    --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude=instance \
+    -cf - . | tar -xf - -C "$WORK/backup-codigo"
+echo "$WORK"; cygpath -m "$WORK" 2>/dev/null || true
+```
+
+- Anote os dois caminhos impressos: o do bash e o do Windows. Os comandos seguintes usam esses caminhos por extenso.
+- Confira também, com `git status --short -- .`, se o projeto tinha alterações não commitadas antes da Fase 3. Elas estão preservadas em `backup-codigo`. Cite-as no resumo final.
+
+## 2. Inventário de rotas
+
+Extraia do código **original**, antes de editar, todas as rotas:
+
+- **Flask:** `@app.route(...)`, `@<bp>.route(...)`, `app.add_url_rule(...)`, com `methods=` (o padrão é `GET`) e o `url_prefix` do `Blueprint`/`register_blueprint`.
+- **Express:** `app.get/post/put/patch/delete(...)`, `router.<método>(...)` e o prefixo de `app.use('/prefixo', router)`.
+- **Outras stacks:** o equivalente do roteador.
+
+Grave em `<WORK>/routes.tsv`, uma linha por rota: `MÉTODO<TAB>CAMINHO<TAB>arquivo:linha`. Esses são os "endpoints originais" que precisam continuar respondendo.
+
+## 3. Plano de requisições
+
+Grave `<WORK>/plan.tsv` com **pelo menos uma chamada por rota do inventário**, na ordem de execução. As colunas são separadas por TAB, e linhas que começam com `#` são ignoradas:
+
+```
+N	MÉTODO	CAMINHO	CORPO_JSON_OU_-	ADMIN
+01	GET	/eventos	-	nao
+02	POST	/eventos	{"titulo": "Evento teste", "vagas": 10}	nao
+```
+
+- **Dados válidos:** tire-os do próprio projeto, das seeds, dos dados iniciais, das validações e dos exemplos (`*.http`, README). Para e-mails novos, use domínios de teste (`exemplo.com`).
+- **Ids:** como as rodadas partem do mesmo estado inicial, os ids gerados são previsíveis pela ordem do plano. Use-os nas chamadas seguintes.
+- **Ordem:**
+  1. leituras;
+  2. criações;
+  3. atualizações;
+  4. erros esperados (404 de id inexistente, 400 de campo obrigatório ausente);
+  5. exclusões;
+  6. por último, rotas destrutivas globais (reset).
+- **Rotas administrativas** (as do AP-05): use `ADMIN` = `sim`. Na rodada "depois", elas recebem o token e, em seguida, são chamadas sem ele.
+- **Findings de validação:** inclua a chamada que dispara cada um (por exemplo, um valor negativo). Ela deve mudar de comportamento, e a mudança vai para a lista do resumo.
+- **Banco remoto** (URL de servidor, não arquivo local): não ponha no plano chamadas que alteram ou apagam dados. Valide o boot e as leituras, e registre a limitação no resumo.
+
+## 4. Ambiente de execução
+
+Prepare as dependências **dentro do projeto**, no lugar que o ecossistema usa:
+
+- **Python:**
+  - Reutilize `.venv/` se já existir; senão, crie com `python -m venv .venv` (no Windows, `py -3 -m venv .venv` se `python` não existir).
+  - O interpretador fica em `.venv/Scripts/python.exe` no Windows e em `.venv/bin/python` no Linux e no macOS. **Esse é o interpretador do comando de execução nas rodadas.** Exemplo: `.venv/Scripts/python.exe app.py`, e não `python app.py`.
+  - Instale: `<interpretador> -m pip install -r requirements.txt`.
+- **Node:** use `npm ci` se houver `package-lock.json`; senão, `npm install`.
+- **Antes de criar:** confira se `.venv/` ou `node_modules/` estão no `.gitignore`. Se não estiverem, avise no resumo para que não entrem num commit.
+
+## 5. Isolar os dados do usuário
+
+As duas rodadas partem do mesmo estado inicial, sem destruir dados existentes.
+
+1. **Liste** os arquivos de dados locais do projeto: `*.db`, `*.sqlite`, `*.sqlite3` e `instance/`.
+2. **Mova** os que existirem para `<WORK>/backup-dados/`, preservando o caminho relativo, com `mv -n`. Assim nada sobrescreve um backup.
+3. **Confira** que cada arquivo chegou ao backup antes de seguir. Nunca apague um arquivo de dados que não tenha cópia confirmada.
+4. **Antes de cada rodada**, apague só os arquivos de dados que a rodada anterior criou. Eles não estão no backup e foram gerados pela validação.
+5. **Preparação documentada:** se o projeto tem um passo de preparação, rode antes de cada rodada com o interpretador da seção 4. Exemplo: um script de seed indicado no README.
+6. **No fim** (seção 11), devolva os arquivos do backup aos lugares originais.
+
+Banco em memória não precisa de nada disso: o reinício do processo já limpa.
+
+## 6. O script de rodada
+
+Crie `<WORK>/rodada.sh` **uma vez**, pelo bash (heredoc com `'EOF'`, para não expandir variáveis):
+
+```bash
+#!/usr/bin/env bash
+# uso: bash rodada.sh <WORK> <before|after> <porta> <comando de execução...>
+# Na rodada after, exporte ADMIN_TOKEN na mesma linha de comando.
+set -u
+WORK="$1"; RODADA="$2"; PORTA="$3"; shift 3
+DIR="$WORK/$RODADA"; mkdir -p "$DIR"; : > "$DIR/results.tsv"; : > "$DIR/results-noauth.tsv"
+
+listener_pid() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) netstat -ano | tr -d '\r' |
+      awk -v p=":$PORTA" '$1=="TCP" && $2 ~ (p "$") && $4=="LISTENING" {print $5; exit}' ;;
+    *) lsof -ti "tcp:$PORTA" -sTCP:LISTEN 2>/dev/null | head -1 ;;
+  esac
+}
+encerrar() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) taskkill //PID "$1" //F //T >/dev/null 2>&1 ;;
+    *) kill "$1" 2>/dev/null ;;
+  esac
+}
+chamar() {  # $1=saída, $2=N, $3=método, $4=caminho, $5=corpo, $6=usar token (sim|nao), $7=sufixo do .body
+  local args=(-s -o "$DIR/$2$7.body" -w "$2\t$3\t$4\t%{http_code}\t%{content_type}\n" -X "$3")
+  if [ "$5" != "-" ]; then
+    printf '%s' "$5" > "$DIR/$2.req.json"
+    args+=(-H "Content-Type: application/json" --data-binary "@$DIR/$2.req.json")
+  fi
+  if [ "$6" = "sim" ] && [ -n "${ADMIN_TOKEN:-}" ]; then args+=(-H "Authorization: Bearer $ADMIN_TOKEN"); fi
+  curl "${args[@]}" "http://127.0.0.1:$PORTA$4" >> "$1"
+}
+
+if [ -n "$(listener_pid)" ]; then echo "ABORTADO: a porta $PORTA já está em uso por outro processo"; exit 2; fi
+PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &
+for _ in $(seq 1 60); do [ -n "$(listener_pid)" ] && break; sleep 0.5; done
+SERVIDOR="$(listener_pid)"
+if [ -z "$SERVIDOR" ]; then echo "FALHA NO BOOT"; tail -40 "$DIR/server.log"; exit 3; fi
+
+while IFS=$'\t' read -r N METODO CAMINHO CORPO ADMIN || [ -n "$N" ]; do
+  ADMIN="${ADMIN%$'\r'}"; CORPO="${CORPO%$'\r'}"
+  case "$N" in ''|\#*|N) continue ;; esac
+  chamar "$DIR/results.tsv" "$N" "$METODO" "$CAMINHO" "$CORPO" "$ADMIN" ""
+done < "$WORK/plan.tsv"
+
+if [ "$RODADA" = "after" ]; then  # rotas admin sem token: esperado 401
+  while IFS=$'\t' read -r N METODO CAMINHO CORPO ADMIN || [ -n "$N" ]; do
+  ADMIN="${ADMIN%$'\r'}"; CORPO="${CORPO%$'\r'}"
+    case "$N" in ''|\#*|N) continue ;; esac
+    [ "$ADMIN" = "sim" ] && chamar "$DIR/results-noauth.tsv" "$N" "$METODO" "$CAMINHO" "$CORPO" "nao" "-noauth"
+  done < "$WORK/plan.tsv"
+fi
+
+encerrar "$SERVIDOR"
+for _ in $(seq 1 20); do [ -z "$(listener_pid)" ] && break; sleep 0.5; done
+if [ -n "$(listener_pid)" ]; then encerrar "$(listener_pid)"; fi  # ex.: processo filho do reloader
+[ -z "$(listener_pid)" ] && echo "OK: rodada $RODADA concluída; porta $PORTA livre" || echo "ATENÇÃO: porta $PORTA ainda ocupada"
+```
+
+- O script **aborta** se a porta já estiver ocupada antes do boot. Assim ele nunca confunde outro servidor com a aplicação, nem encerra um processo do usuário.
+- Ele só encerra o processo que passou a escutar na porta depois do boot que ele próprio fez.
+- **Porta:** é a do original. Se estiver ocupada por outro programa, pare e informe o usuário. Não encerre o processo dele.
+
+## 7. Rodada "antes"
+
+Rode com o código **original**, logo depois do `y` e antes de qualquer edição. Ligue os avisos de API obsoleta:
+
+```bash
+bash "<WORK>/rodada.sh" "<WORK>" before <porta> .venv/Scripts/python.exe -W default app.py   # Python (Windows)
+bash "<WORK>/rodada.sh" "<WORK>" before <porta> node --trace-deprecation src/app.js             # Node
+```
+
+- Procure `DeprecationWarning`/`LegacyAPIWarning` no `before/server.log`. Se aparecer uma API obsoleta que o relatório não tinha, ela entra em "Additional findings" no resumo e é corrigida também.
+- Se o original **não subir**, registre o fato. A comparação passa a ser só "a refatorada sobe e responde ao plano", e o fato vai para o resumo.
+
+## 8. Rodada "depois"
+
+Rode com o código refatorado e um token **de teste**, nunca um segredo real, na mesma linha do comando:
+
+```bash
+ADMIN_TOKEN=refactor-arch-validation bash "<WORK>/rodada.sh" "<WORK>" after <porta> .venv/Scripts/python.exe app.py
+```
+
+- O script repete o plano, envia o token nas linhas `ADMIN=sim` e, no fim, chama essas rotas **sem** o token. O resultado vai para `results-noauth.tsv`, e o esperado é 401.
+- Leia o `after/server.log` e confirme que não há exceção nem traceback.
+- Antes da rodada, refaça os passos 4 e 5 da seção 5: apague os dados da rodada anterior e rode a preparação.
+
+## 9. Comparação
+
+Compare `before/results.tsv` com `after/results.tsv` e os `.body` de cada linha:
+
+| Aspecto | Regra |
+|---|---|
+| Status HTTP | deve ser igual |
+| Tipo de conteúdo | a família deve ser igual (JSON com JSON, texto com texto) |
+| Estrutura JSON | mesmo conjunto de chaves no objeto principal e no primeiro elemento das listas |
+| Valores | iguais, exceto campos voláteis: datas e horas geradas, ids gerados, hashes de senha |
+| Listas | se a ordem original não era determinística, compare como conjunto |
+
+**Toda diferença precisa estar em uma de duas categorias:**
+
+1. **Mudança intencional:** corrige um finding e está em "Behavior changes" no resumo, com o ID do finding. Exemplos: campo de senha removido da resposta (AP-03), 400 para valor negativo (AP-14), 401 sem token (AP-05), erro em JSON em vez de texto (AP-19).
+2. **Regressão:** corrija o código e repita a rodada "depois". Não encerre a Fase 3 com regressão aberta.
+
+Mostre a comparação como uma tabela curta: `N | método caminho | antes | depois | resultado (igual / mudança intencional AP-xx)`.
+
+## 10. Reauditoria estática
+
+Para cada finding do relatório, procure de novo os sinais do catálogo no código refatorado (`Grep`) e classifique cada um como **resolvido** ou **pendente**, com o motivo da pendência (depende de decisão de produto ou exige dependência nova).
+
+**Ocorrências aceitas, que não contam como pendência:**
+
+- f-string ou concatenação que só junta cláusulas SQL fixas, com os valores em parâmetros (T01);
+- `console.log`/`console.error` dentro do módulo de logger (T15);
+- valores padrão não sensíveis em `config/` (porta, host local).
+
+A linha "Zero anti-patterns remaining" só leva ✓ se não houver pendência. Se houver, use ✗ e liste.
+
+## 11. Limpeza
+
+- Confirme que a porta ficou livre: o script informa ao final de cada rodada.
+- Apague os arquivos de dados criados pelas rodadas e devolva os do backup com `mv -n`. Confira que voltaram.
+- **Exemplos do projeto:** se uma mudança de comportamento invalida arquivos de exemplo que o projeto traz (`*.http`, coleções, exemplos de README), atualize-os. Exemplo: acrescentar o cabeçalho `Authorization` nas rotas que passaram a exigir token.
+- Mantenha `<WORK>` para consulta e informe o caminho no resumo.
+- Não faça commit: o usuário revisa e commita.
+
+## 12. Resumo da Fase 3
+
+Imprima neste formato, com rótulos em inglês e conteúdo em português:
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+<árvore dos diretórios e arquivos da aplicação refatorada, sem .venv/node_modules>
+
+## Behavior changes
+- <método caminho>: <antes> → <depois> (<AP-xx>)
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond correctly (<n>/<n> calls match or are intentional changes)
+  ✓ Admin endpoints return 401 without token
+  ✓|✗ Zero anti-patterns remaining
+
+## Additional findings
+- <API obsoleta vista só em execução, ou "None">
+
+## Pending
+- <finding> — <motivo>
+
+## How to run
+<comando de execução> (variáveis em .env.example)
+Validation artifacts: <caminho de WORK>
+================================
+```
+
+Use ✗ em qualquer item que não foi atingido e explique logo abaixo. Nunca marque ✓ sem ter executado a verificação correspondente.
