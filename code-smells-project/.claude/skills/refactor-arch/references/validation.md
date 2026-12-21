@@ -4,7 +4,7 @@ Como provar que a aplicação refatorada sobe e que os endpoints originais conti
 
 Os comandos são para `bash`. No Windows, o Claude Code usa o Git Bash.
 
-**Regra de rede para Flask:** em teste local, um projeto Flask sobe **só em `127.0.0.1`, nunca em `0.0.0.0`**, nas duas rodadas, mesmo que o código original fixe `host="0.0.0.0"`. Siga os comandos das seções 7 e 8 e rode o script com `SO_LOCALHOST=1`: ele derruba e aborta a rodada se o servidor escutar em outro endereço.
+**Regra de rede:** em teste local, a aplicação sobe **só em `127.0.0.1`, nunca em `0.0.0.0`** nem em todas as interfaces, nas duas rodadas e em qualquer stack. Vale mesmo que o código original fixe outro host ou chame `listen(porta)` sem host. Siga os comandos das seções 7 e 8, que forçam o host sem editar o original, e rode o script **sempre** com `SO_LOCALHOST=1`: ele derruba e aborta a rodada se o servidor escutar em outro endereço.
 
 **Duas armadilhas do ambiente:**
 
@@ -109,7 +109,7 @@ Crie `<WORK>/rodada.sh` **uma vez**, pelo bash (heredoc com `'EOF'`, para não e
 #!/usr/bin/env bash
 # uso: bash rodada.sh <WORK> <before|after> <porta> <comando de execução...>
 # Na rodada after, exporte ADMIN_TOKEN na mesma linha de comando.
-# SO_LOCALHOST=1 (obrigatório para Flask): aborta se o servidor não escutar só em 127.0.0.1.
+# SO_LOCALHOST=1 (obrigatório em toda rodada): aborta se o servidor não escutar só em 127.0.0.1.
 set -u
 WORK="$1"; RODADA="$2"; PORTA="$3"; shift 3
 DIR="$WORK/$RODADA"; mkdir -p "$DIR"; : > "$DIR/results.tsv"; : > "$DIR/results-noauth.tsv"
@@ -186,9 +186,29 @@ Rode com o código **original**, logo depois do `y` e antes de qualquer edição
 # Flask (Windows): pela CLI do Flask, que ignora o app.run(host="0.0.0.0", debug=True) do bloco __main__
 SO_LOCALHOST=1 bash "<WORK>/rodada.sh" "<WORK>" before <porta> \
   .venv/Scripts/python.exe -W default -m flask --app <módulo de entrada> run --host 127.0.0.1 --port <porta> --no-reload --no-debugger
-# Node
-bash "<WORK>/rodada.sh" "<WORK>" before <porta> node --trace-deprecation src/app.js
+# Node: pré-carrega <WORK>/localhost-only.js, que força 127.0.0.1 no listen do original
+SO_LOCALHOST=1 bash "<WORK>/rodada.sh" "<WORK>" before <porta> \
+  node -r "$(cygpath -m "<WORK>" 2>/dev/null || echo "<WORK>")/localhost-only.js" --trace-deprecation <arquivo de entrada>
 ```
+
+- **Node:** crie `<WORK>/localhost-only.js` uma vez, pelo bash (heredoc com `'EOF'`), com este conteúdo:
+
+```javascript
+// Pré-carregado com `node -r`: o servidor do projeto escuta só em 127.0.0.1, sem editar o código original.
+const net = require('net');
+const listenOriginal = net.Server.prototype.listen;
+net.Server.prototype.listen = function (...args) {
+  if (typeof args[0] === 'number' || (typeof args[0] === 'string' && /^\d+$/.test(args[0]))) {
+    if (args.length === 1 || typeof args[1] === 'function') args.splice(1, 0, '127.0.0.1');
+    else if (typeof args[1] === 'string') args[1] = '127.0.0.1';
+  } else if (args[0] && typeof args[0] === 'object' && 'port' in args[0]) {
+    args[0] = { ...args[0], host: '127.0.0.1' };
+  }
+  return listenOriginal.apply(this, args);
+};
+```
+
+  `<arquivo de entrada>` é o arquivo que o `scripts.start` executa (ex.: `src/app.js`). No Windows, o caminho do `-r` vai no formato do `cygpath -m`, porque o `node` não entende caminhos `/tmp/...` do Git Bash.
 
 - **Flask:** `<módulo de entrada>` é o arquivo de entrada sem `.py` (ex.: `app`), e ele precisa expor `app` ou `create_app`. Se o bloco `__main__` original fizer alguma inicialização além do `app.run`, confira se ela também acontece na importação ou na primeira requisição. Se não acontecer, chame a mesma inicialização num lançador mínimo em `<WORK>` que importa o módulo e roda `app.run(host="127.0.0.1", port=<porta>, debug=False, use_reloader=False)`. Nunca edite o original para isso.
 
@@ -203,9 +223,12 @@ Rode com o código refatorado e um token **de teste**, nunca um segredo real, na
 # Flask: o comando de execução real, com host e debug vindos da configuração refatorada
 ADMIN_TOKEN=refactor-arch-validation HOST=127.0.0.1 DEBUG=false SO_LOCALHOST=1 \
   bash "<WORK>/rodada.sh" "<WORK>" after <porta> .venv/Scripts/python.exe app.py
+# Node: o comando do scripts.start, com o host vindo da configuração refatorada
+ADMIN_TOKEN=refactor-arch-validation HOST=127.0.0.1 SO_LOCALHOST=1 \
+  bash "<WORK>/rodada.sh" "<WORK>" after <porta> node <arquivo de entrada>
 ```
 
-- A rodada "depois" usa o comando de execução original (`python app.py`), para provar que ele continua funcionando. O `SO_LOCALHOST=1` confirma que a configuração refatorada respeita o host `127.0.0.1`.
+- A rodada "depois" usa o comando de execução original (`python app.py`), para provar que ele continua funcionando. O `SO_LOCALHOST=1` confirma que a configuração refatorada respeita o host `127.0.0.1`. Por isso, na rodada "depois", não use o `localhost-only.js`: o `listen` refatorado precisa receber o host da configuração (`app.listen(config.port, config.host)`).
 
 - O script repete o plano, envia o token nas linhas `ADMIN=sim` e, no fim, chama essas rotas **sem** o token. O resultado vai para `results-noauth.tsv`, e o esperado é 401.
 - Leia o `after/server.log` e confirme que não há exceção nem traceback.

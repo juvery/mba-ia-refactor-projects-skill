@@ -105,7 +105,7 @@ Adapte os nomes dos arquivos ao domínio detectado na Fase 1: **um arquivo por r
   2. cria a conexão ou sessão do banco;
   3. instancia models, services e controllers;
   4. registra rotas e middlewares.
-- A porta padrão continua a mesma do original. O host e o debug passam a vir da configuração (seção 5).
+- A porta padrão continua a mesma do original. O host e o debug passam a vir da configuração (seção 5), e o `listen`/`app.run` usa os dois: por exemplo, `app.listen(config.port, config.host)` no Express.
 
 ## 5. Configuração
 
