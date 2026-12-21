@@ -4,6 +4,8 @@ Como provar que a aplicação refatorada sobe e que os endpoints originais conti
 
 Os comandos são para `bash`. No Windows, o Claude Code usa o Git Bash.
 
+**Regra de rede para Flask:** em teste local, um projeto Flask sobe **só em `127.0.0.1`, nunca em `0.0.0.0`**, nas duas rodadas, mesmo que o código original fixe `host="0.0.0.0"`. Siga os comandos das seções 7 e 8 e rode o script com `SO_LOCALHOST=1`: ele derruba e aborta a rodada se o servidor escutar em outro endereço.
+
 **Duas armadilhas do ambiente:**
 
 - **Cada chamada da ferramenta Bash é um shell novo.** Variáveis e `export` não passam de uma chamada para a outra. Por isso cada rodada é executada por **um script** (seção 6), numa chamada só, e os caminhos aparecem por extenso em cada comando.
@@ -107,6 +109,7 @@ Crie `<WORK>/rodada.sh` **uma vez**, pelo bash (heredoc com `'EOF'`, para não e
 #!/usr/bin/env bash
 # uso: bash rodada.sh <WORK> <before|after> <porta> <comando de execução...>
 # Na rodada after, exporte ADMIN_TOKEN na mesma linha de comando.
+# SO_LOCALHOST=1 (obrigatório para Flask): aborta se o servidor não escutar só em 127.0.0.1.
 set -u
 WORK="$1"; RODADA="$2"; PORTA="$3"; shift 3
 DIR="$WORK/$RODADA"; mkdir -p "$DIR"; : > "$DIR/results.tsv"; : > "$DIR/results-noauth.tsv"
@@ -116,6 +119,13 @@ listener_pid() {
     MINGW*|MSYS*|CYGWIN*) netstat -ano | tr -d '\r' |
       awk -v p=":$PORTA" '$1=="TCP" && $2 ~ (p "$") && $4=="LISTENING" {print $5; exit}' ;;
     *) lsof -ti "tcp:$PORTA" -sTCP:LISTEN 2>/dev/null | head -1 ;;
+  esac
+}
+listener_addr() {  # endereço local em que a porta está escutando (ex.: 127.0.0.1:5000)
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) netstat -ano | tr -d '\r' |
+      awk -v p=":$PORTA" '$1=="TCP" && $2 ~ (p "$") && $4=="LISTENING" {print $2}' ;;
+    *) lsof -nP -iTCP:"$PORTA" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' ;;
   esac
 }
 encerrar() {
@@ -139,6 +149,10 @@ PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &
 for _ in $(seq 1 60); do [ -n "$(listener_pid)" ] && break; sleep 0.5; done
 SERVIDOR="$(listener_pid)"
 if [ -z "$SERVIDOR" ]; then echo "FALHA NO BOOT"; tail -40 "$DIR/server.log"; exit 3; fi
+if [ "${SO_LOCALHOST:-0}" = "1" ] && listener_addr | grep -qv '^127\.0\.0\.1:'; then
+  echo "ABORTADO: o servidor escuta em $(listener_addr | tr '\n' ' ')— em teste local ele deve subir só em 127.0.0.1"
+  encerrar "$SERVIDOR"; exit 4
+fi
 
 while IFS=$'\t' read -r N METODO CAMINHO CORPO ADMIN || [ -n "$N" ]; do
   ADMIN="${ADMIN%$'\r'}"; CORPO="${CORPO%$'\r'}"
@@ -169,9 +183,14 @@ if [ -n "$(listener_pid)" ]; then encerrar "$(listener_pid)"; fi  # ex.: process
 Rode com o código **original**, logo depois do `y` e antes de qualquer edição. Ligue os avisos de API obsoleta:
 
 ```bash
-bash "<WORK>/rodada.sh" "<WORK>" before <porta> .venv/Scripts/python.exe -W default app.py   # Python (Windows)
-bash "<WORK>/rodada.sh" "<WORK>" before <porta> node --trace-deprecation src/app.js             # Node
+# Flask (Windows): pela CLI do Flask, que ignora o app.run(host="0.0.0.0", debug=True) do bloco __main__
+SO_LOCALHOST=1 bash "<WORK>/rodada.sh" "<WORK>" before <porta> \
+  .venv/Scripts/python.exe -W default -m flask --app <módulo de entrada> run --host 127.0.0.1 --port <porta> --no-reload --no-debugger
+# Node
+bash "<WORK>/rodada.sh" "<WORK>" before <porta> node --trace-deprecation src/app.js
 ```
+
+- **Flask:** `<módulo de entrada>` é o arquivo de entrada sem `.py` (ex.: `app`), e ele precisa expor `app` ou `create_app`. Se o bloco `__main__` original fizer alguma inicialização além do `app.run`, confira se ela também acontece na importação ou na primeira requisição. Se não acontecer, chame a mesma inicialização num lançador mínimo em `<WORK>` que importa o módulo e roda `app.run(host="127.0.0.1", port=<porta>, debug=False, use_reloader=False)`. Nunca edite o original para isso.
 
 - Procure `DeprecationWarning`/`LegacyAPIWarning` no `before/server.log`. Se aparecer uma API obsoleta que o relatório não tinha, ela entra em "Additional findings" no resumo e é corrigida também.
 - Se o original **não subir**, registre o fato. A comparação passa a ser só "a refatorada sobe e responde ao plano", e o fato vai para o resumo.
@@ -181,8 +200,12 @@ bash "<WORK>/rodada.sh" "<WORK>" before <porta> node --trace-deprecation src/app
 Rode com o código refatorado e um token **de teste**, nunca um segredo real, na mesma linha do comando:
 
 ```bash
-ADMIN_TOKEN=refactor-arch-validation bash "<WORK>/rodada.sh" "<WORK>" after <porta> .venv/Scripts/python.exe app.py
+# Flask: o comando de execução real, com host e debug vindos da configuração refatorada
+ADMIN_TOKEN=refactor-arch-validation HOST=127.0.0.1 DEBUG=false SO_LOCALHOST=1 \
+  bash "<WORK>/rodada.sh" "<WORK>" after <porta> .venv/Scripts/python.exe app.py
 ```
+
+- A rodada "depois" usa o comando de execução original (`python app.py`), para provar que ele continua funcionando. O `SO_LOCALHOST=1` confirma que a configuração refatorada respeita o host `127.0.0.1`.
 
 - O script repete o plano, envia o token nas linhas `ADMIN=sim` e, no fim, chama essas rotas **sem** o token. O resultado vai para `results-noauth.tsv`, e o esperado é 401.
 - Leia o `after/server.log` e confirme que não há exceção nem traceback.

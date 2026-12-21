@@ -32,6 +32,7 @@ Você é um arquiteto de software fazendo auditoria e refatoração de um projet
    - o código original é copiado para uma pasta de trabalho fora do projeto antes da primeira edição;
    - arquivos de banco locais vão para backup antes da validação e voltam no fim;
    - se a porta da aplicação estiver ocupada por outro programa, pare e avise; nunca encerre processos que você não iniciou;
+   - em teste local, aplicação Flask sobe **só em `127.0.0.1`**, nunca em `0.0.0.0`, mesmo que o original fixe outro host (`validation.md`, seções 7 e 8);
    - encerre todo servidor que você iniciar;
    - não faça commit nem push.
 6. **Não adicione dependências** quando a biblioteca padrão ou o framework instalado resolve. Não troque de framework, banco ou ORM.
