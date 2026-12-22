@@ -144,10 +144,29 @@ listener_addr() {  # endereço local em que a porta está escutando (ex.: 127.0.
     *) lsof -nP -iTCP:"$PORTA" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' ;;
   esac
 }
-encerrar() {
+raiz_nativa() {  # PID nativo do processo iniciado; no Git Bash, o $! não é o PID do Windows
   case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) taskkill //PID "$1" //F //T >/dev/null 2>&1 ;;
-    *) kill "$1" 2>/dev/null ;;
+    MINGW*|MSYS*|CYGWIN*) for _ in 1 2 3 4 5; do cat "/proc/$INICIADO/winpid" 2>/dev/null && return; sleep 0.2; done ;;
+    *) echo "$INICIADO" ;;
+  esac
+}
+processos() {  # uma linha "pid pid_do_pai" por processo
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) powershell.exe -NoProfile -Command \
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }' | tr -d '\r' ;;
+    *) ps -A -o pid= -o ppid= ;;
+  esac
+}
+pertence() {  # verdadeiro se o PID $1 é o processo iniciado ou um descendente dele
+  [ -n "$1" ] && [ -n "$RAIZ" ] || return 1
+  processos | awk -v alvo="$1" -v raiz="$RAIZ" '{ pai[$1] = $2 }
+    END { p = alvo; for (i = 0; i < 50 && p != "" && p != 0; i++) { if (p == raiz) exit 0; p = pai[p] } exit 1 }'
+}
+encerrar_iniciado() {  # encerra só a árvore do processo iniciado, e só se ele ainda existe
+  kill -0 "$INICIADO" 2>/dev/null || return 0
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) taskkill //PID "$RAIZ" //F //T >/dev/null 2>&1 ;;
+    *) [ -n "${SERVIDOR:-}" ] && pertence "$SERVIDOR" && kill "$SERVIDOR" 2>/dev/null; kill "$INICIADO" 2>/dev/null ;;
   esac
 }
 chamar() {  # $1=saída, $2=N, $3=método, $4=caminho, $5=corpo, $6=usar token (sim|nao), $7=sufixo do .body
@@ -162,20 +181,21 @@ chamar() {  # $1=saída, $2=N, $3=método, $4=caminho, $5=corpo, $6=usar token (
 
 if [ -n "$(listener_pid)" ]; then echo "ABORTADO: a porta $PORTA já está em uso por outro processo"; exit 2; fi
 PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &
-INICIADO=$!   # referência do processo iniciado aqui
+INICIADO=$!; RAIZ="$(raiz_nativa)"   # referência do processo iniciado aqui
 for _ in $(seq 1 60); do
   [ -n "$(listener_pid)" ] && break
   kill -0 "$INICIADO" 2>/dev/null || break   # o processo terminou: não adianta esperar
   sleep 0.5
 done
 SERVIDOR="$(listener_pid)"
-if [ -z "$SERVIDOR" ]; then echo "FALHA NO BOOT"; tail -40 "$DIR/server.log"; exit 3; fi
-if ! kill -0 "$INICIADO" 2>/dev/null; then  # quem escuta não é o processo iniciado: não encerre nada
-  echo "ABORTADO: o processo iniciado terminou, e a porta $PORTA está com o processo $SERVIDOR, que não é dele"; tail -40 "$DIR/server.log"; exit 5
+if [ -z "$SERVIDOR" ]; then echo "FALHA NO BOOT"; tail -40 "$DIR/server.log"; encerrar_iniciado; exit 3; fi
+if ! pertence "$SERVIDOR"; then  # a porta está com outro processo: não envie requisições nem encerre esse processo
+  echo "ABORTADO: a porta $PORTA está com o processo $SERVIDOR, que não é o processo iniciado nem filho dele"
+  tail -40 "$DIR/server.log"; encerrar_iniciado; exit 5
 fi
 if [ "${SO_LOCALHOST:-0}" = "1" ] && listener_addr | grep -qv '^127\.0\.0\.1:'; then
   echo "ABORTADO: o servidor escuta em $(listener_addr | tr '\n' ' ')— em teste local ele deve subir só em 127.0.0.1"
-  encerrar "$SERVIDOR"; exit 4
+  encerrar_iniciado; exit 4
 fi
 
 while IFS=$'\t' read -r N METODO CAMINHO CORPO ADMIN || [ -n "$N" ]; do
@@ -192,17 +212,18 @@ if [ "$RODADA" = "after" ]; then  # rotas admin sem token: esperado 401
   done < "$WORK/plan.tsv"
 fi
 
-encerrar "$SERVIDOR"   # no Windows o taskkill //T leva junto os processos filhos
+encerrar_iniciado   # no Windows, o taskkill //T leva junto os processos filhos
 for _ in $(seq 1 20); do [ -z "$(listener_pid)" ] && break; sleep 0.5; done
 RESTANTE="$(listener_pid)"
 if [ -z "$RESTANTE" ]; then echo "OK: rodada $RODADA concluída; porta $PORTA livre"
-elif [ "$RESTANTE" = "$SERVIDOR" ]; then encerrar "$SERVIDOR"; echo "ATENÇÃO: o servidor $SERVIDOR precisou de um segundo encerramento"
-else echo "ATENÇÃO: a porta $PORTA está com o processo $RESTANTE, que não é o $SERVIDOR iniciado pela rodada. Nada foi encerrado: confira e informe o usuário"
+elif pertence "$RESTANTE"; then encerrar_iniciado; echo "ATENÇÃO: o processo iniciado precisou de um segundo encerramento"
+else echo "ATENÇÃO: a porta $PORTA está com o processo $RESTANTE, que não pertence à rodada. Nada foi encerrado: confira e informe o usuário"
 fi
 ```
 
 - O script **aborta** se a porta já estiver ocupada antes do boot. Assim ele nunca confunde outro servidor com a aplicação, nem encerra um processo do usuário.
-- Ele guarda a referência do processo que iniciou (`$!`). Se esse processo terminar e outro estiver escutando na porta, a rodada aborta sem encerrar nada. No fim, ele encerra o processo que escuta na porta desde o boot; se a porta estiver com outro processo, avisa e não encerra nada.
+- Ele guarda a referência do processo que iniciou (`$!` e, no Git Bash, o PID do Windows em `/proc/<pid>/winpid`). Antes da primeira requisição, confere pela cadeia de processos pais que quem escuta na porta é esse processo ou um filho dele. Se não for, a rodada aborta sem usar a porta e sem encerrar o processo que está nela.
+- Só encerra a árvore do processo que iniciou, e só enquanto ele existe. Se no fim a porta estiver com um processo que não pertence à rodada, avisa e não encerra nada.
 - **Porta:** é a do original. Se estiver ocupada por outro programa, pare e informe o usuário. Não encerre o processo dele.
 
 ## 7. Rodada "antes"

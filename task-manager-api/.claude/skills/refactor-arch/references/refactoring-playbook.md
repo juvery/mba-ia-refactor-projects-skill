@@ -497,6 +497,7 @@ class Database {
   // run/get/all públicos: fora de transação, entram na fila; dentro, executam direto
   run(sql, params = []) { return this.#executar(() => this.#run(sql, params)); }
   get(sql, params = []) { return this.#executar(() => this.#get(sql, params)); }
+  all(sql, params = []) { return this.#executar(() => this.#all(sql, params)); }
 
   transacao(trabalho) {
     if (this.contexto.getStore()) return trabalho();          // já dentro: junta-se a ela
@@ -513,7 +514,18 @@ class Database {
     this.fila = execucao.catch(() => {});   // a fila continua mesmo se esta operação falhar
     return execucao;
   }
-  // #run e #get: as funções promisificadas da T14, chamando a conexão direto
+  // Acesso direto à conexão (promisificado, como na T14)
+  #run(sql, params) {
+    return new Promise((resolve, reject) => this.conexao.run(sql, params, function aoTerminar(err) {
+      if (err) reject(err); else resolve({ lastID: this.lastID, changes: this.changes });
+    }));
+  }
+  #get(sql, params) {
+    return new Promise((resolve, reject) => this.conexao.get(sql, params, (err, linha) => (err ? reject(err) : resolve(linha))));
+  }
+  #all(sql, params) {
+    return new Promise((resolve, reject) => this.conexao.all(sql, params, (err, linhas) => (err ? reject(err) : resolve(linhas))));
+  }
 }
 
 // controller
