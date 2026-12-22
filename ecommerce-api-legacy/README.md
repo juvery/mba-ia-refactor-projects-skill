@@ -12,3 +12,7 @@ npm start
 A aplicação sobe em `http://localhost:3000`. O banco SQLite é em memória e já carrega seeds automaticamente no boot.
 
 Exemplos de requisições estão em `api.http`.
+
+## Configuração
+
+As variáveis de ambiente estão documentadas em `.env.example`. As rotas `GET /api/admin/financial-report` e `DELETE /api/users/:id` exigem o cabeçalho `Authorization: Bearer <ADMIN_TOKEN>`; sem `ADMIN_TOKEN` definido, respondem 401.

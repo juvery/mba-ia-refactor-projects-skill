@@ -1,14 +1,18 @@
-const express = require('express');
-const AppManager = require('./AppManager');
-const { config } = require('./utils');
+const config = require('./config');
+const logger = require('./config/logger');
+const { createApp } = require('./container');
 
-const app = express();
-app.use(express.json());
+async function main() {
+  const { app } = await createApp({ config, logger });
+  const server = app.listen(config.port, config.host, () => {
+    logger.info('server.started', { host: config.host, port: config.port });
+  });
+  server.on('error', fail);
+}
 
-const manager = new AppManager();
-manager.initDb();
-manager.setupRoutes(app);
+function fail(err) {
+  logger.error('server.failed', { message: err.message, stack: err.stack });
+  process.exit(1);
+}
 
-app.listen(config.port, () => {
-    console.log(`Frankenstein LMS rodando na porta ${config.port}...`);
-});
+main().catch(fail);
