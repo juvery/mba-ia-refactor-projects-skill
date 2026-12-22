@@ -169,7 +169,7 @@ Depois de refatorar, roda o mesmo plano, compara as respostas e exige que toda d
 - **Rede.** Os originais escutam em `0.0.0.0`, e os Flask ainda sobem com o depurador ligado. A regra de subir só em `127.0.0.1` foi escrita primeiro para o Flask. Antes do projeto 2, foi estendida ao Node.js com o módulo `localhost-only.js` (commit `47e9a69`).
 - **Porta ocupada.** Na preparação do projeto 2, a porta 3000 estava ocupada por outro programa. A skill foi escrita para parar e avisar nesse caso, nunca para encerrar o processo de outro programa.
 - **Decisão de produto.** No projeto 2, a skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também matrículas e pagamentos. Ela mesma pediu confirmação disso antes do commit, porque a receita do relatório cai. A decisão foi trocar por anonimização, num commit manual e separado (ver Resultados).
-- **Desvios observados nas execuções.** Na execução do projeto 3, a skill não imprimiu o bloco `PHASE 1` e foi direto ao relatório. Nas três execuções, o boot foi validado só no fim da refatoração, e não depois de cada grupo de transformações, como o `SKILL.md` pede. A validação final passou nos três, mas os desvios ficam registrados no checklist.
+- **Desvios observados nas execuções.** Na execução do projeto 3, a skill não imprimiu o bloco `PHASE 1` e foi direto ao relatório. Uma reexecução das Fases 1 e 2, em 22/12/2026, imprimiu o bloco (ver Resultados). Nas três execuções, o boot foi validado só no fim da refatoração, e não depois de cada grupo de transformações, como o `SKILL.md` pede. A validação final passou nos três, mas os desvios ficam registrados no checklist.
 
 ## Resultados
 
@@ -299,7 +299,7 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
 | **Fase 1** | | | |
 | Linguagem detectada corretamente | ✓ Python | ✓ JavaScript (Node.js) | ✓ Python (cabeçalho do relatório) |
 | Framework detectado corretamente | ✓ Flask 3.1.1 | ✓ Express 4.22.1 | ✓ Flask 3.0.0 (cabeçalho do relatório) |
-| Domínio da aplicação descrito corretamente | ✓ e-commerce | ✓ LMS com checkout | ✗ o bloco `PHASE 1` não foi impresso nesta execução |
+| Domínio da aplicação descrito corretamente | ✓ e-commerce | ✓ LMS com checkout | ✓ gerenciamento de tarefas ² |
 | Número de arquivos analisados condiz com a realidade | ✓ 4 | ✓ 3 | ✓ 15 |
 | **Fase 2** | | | |
 | Relatório segue o template | ✓ | ✓ | ✓ |
@@ -320,6 +320,8 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
 | Endpoints originais respondem corretamente | ✓ | ✓ | ✓ |
 
 ¹ Nas três execuções a skill pausou antes de refatorar, mas gravou o relatório em `reports/` antes da pergunta, como a versão da época mandava. A versão atual só grava depois do `y` (commit `ee5c41b`; ver Revisão independente).
+
+² Na execução de 21/12/2026, o bloco `PHASE 1` não foi impresso. O domínio foi confirmado numa reexecução das Fases 1 e 2 em 22/12/2026, descrita em "Reexecução das Fases 1 e 2 no projeto 3".
 
 ### Aplicações rodando depois da refatoração
 
@@ -416,13 +418,13 @@ Depois do commit `92322f6`, uma revisão independente leu a skill e, segundo o p
   - **Projeto 2:** o rollback de um checkout não desfaz mais a anonimização, e a leitura feita durante a transação não vê a venda provisória. Dez checkouts simultâneos com o mesmo e-mail criam um usuário.
   - **Projeto 3:** fração, booleano, zero, negativo e texto respondem 400, e nada é gravado.
   - **Script de rodada revisado:** foi executado contra um servidor descartável em `127.0.0.1`. Encerrou o próprio processo e liberou a porta, e uma falha de boot foi detectada na hora.
-- **Limite.** As três execuções da skill foram feitas com a versão anterior. A skill corrigida não foi executada de novo nos projetos.
-- **Também apontado:** a falta do bloco `PHASE 1` na execução do projeto 3, já marcada com ✗ no checklist. Continua pendente.
+- **Limite.** As três execuções completas da skill foram feitas com a versão anterior. A skill corrigida rodou só as Fases 1 e 2 do projeto 3 (ver "Reexecução das Fases 1 e 2 no projeto 3"); a Fase 3 não foi repetida.
+- **Também apontado:** a falta do bloco `PHASE 1` na execução do projeto 3. Resolvido pela reexecução descrita em "Reexecução das Fases 1 e 2 no projeto 3".
 - **Pontos herdados que ficaram como estavam.** No projeto 1, `preco_max=0` é ignorado na busca, e o resumo de vendas soma pedidos cancelados. Os dois comportamentos já existiam no original.
 
 ### Revalidação
 
-Uma segunda revisão independente conferiu o commit `621dbac`. Ela confirmou as correções da tabela acima e apontou mais cinco pontos. Quatro foram corrigidos; a evidência da Fase 1 do projeto 3 continua pendente.
+Uma segunda revisão independente conferiu o commit `621dbac`. Ela confirmou as correções da tabela acima e apontou mais cinco pontos. Quatro foram corrigidos. O quinto, a evidência da Fase 1 do projeto 3, foi resolvido pela reexecução descrita a seguir.
 
 | Apontamento | Onde | Correção | Commit |
 |---|---|---|---|
@@ -442,7 +444,30 @@ Uma segunda revisão independente conferiu o commit `621dbac`. Ela confirmou as 
     - baseline independente com 54 de 54 respostas iguais, desconsiderando os campos gerados pelo relógio;
     - número e texto fora da faixa respondem 400 nos dois campos e nos filtros, e 404 no caminho;
     - o maior inteiro válido sem registro responde 404, e `null` continua desfazendo o vínculo.
-- **Ainda pendente:** o bloco `PHASE 1` do projeto 3. A execução dele, numa cópia limpa respondendo `n`, também serve para comprovar que a Fase 2 não grava nada antes do `y`.
+
+### Reexecução das Fases 1 e 2 no projeto 3
+
+Para suprir o bloco `PHASE 1` que faltou na execução de 21/12/2026, a skill revisada (commit `29d46b9`) foi executada de novo em 22/12/2026, numa cópia limpa do repositório original (`6d1ce62`). Dessa vez a execução foi feita por mim, o assistente, com `claude -p "/refactor-arch"` no PowerShell, sem interface. Nesse modo a execução termina na pergunta da Fase 2 e ninguém responde `y`, o que equivale a responder `n`.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (3.12.0 no ambiente local)
+Framework:     Flask 3.0.0
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0, marshmallow 3.20.1, requests 2.31.0, python-dotenv 1.0.0
+Domain:        API de gerenciamento de tarefas (tasks, usuários, categorias), com login e relatórios de produtividade
+Architecture:  Camadas parciais — models/, routes/, services/ e utils/ existem, mas a regra de negócio está nas rotas, e services/ e utils/ não são usados de fato
+Source files:  15 files analyzed
+DB tables:     tasks, users, categories
+Database:      SQLite (sqlite:///tasks.db) via ORM (Flask-SQLAlchemy)
+Entry point:   app.py (python app.py, porta 5000, host 0.0.0.0, debug ligado; python seed.py antes do primeiro boot)
+================================
+```
+
+- **Fase 1:** a stack, o domínio de gerenciamento de tarefas, a arquitetura em camadas parciais e os 15 arquivos foram identificados corretamente.
+- **Fase 2:** o relatório saiu com 20 achados (4 CRITICAL, 3 HIGH, 8 MEDIUM, 5 LOW). São os 19 de `audit-project-3.md` mais um LOW: AP-18 no serviço de notificação, que ignora a falha de envio, mas não é usado. O relatório oficial continua sendo o da execução de 21/12/2026.
+- **Confirmação antes de gravar:** a execução parou em `Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]`. Depois dela, `git status --short` na cópia mostrou só `?? task-manager-api/.claude/`, a skill copiada. Não foi criada a pasta `reports/` nem alterado nenhum arquivo, o que comprova a correção `ee5c41b` numa execução real.
 
 ## Como Executar
 
