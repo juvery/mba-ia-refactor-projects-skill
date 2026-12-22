@@ -21,6 +21,9 @@ DEFAULT_ROLE = ROLE_USER
 
 MIN_TITLE_LENGTH = 3
 MAX_TITLE_LENGTH = 200
+
+# Maior inteiro que o SQLite guarda (64 bits com sinal); acima disso a consulta falha.
+SQLITE_INT_MAX = 2**63 - 1
 MIN_PASSWORD_LENGTH = 4
 DEFAULT_COLOR = '#000000'
 RECENT_ACTIVITY_DAYS = 7

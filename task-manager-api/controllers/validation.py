@@ -4,7 +4,7 @@ from datetime import datetime
 
 from config.constants import (
     MAX_PRIORITY, MAX_TITLE_LENGTH, MIN_PASSWORD_LENGTH, MIN_PRIORITY,
-    MIN_TITLE_LENGTH, VALID_ROLES, VALID_STATUSES,
+    MIN_TITLE_LENGTH, SQLITE_INT_MAX, VALID_ROLES, VALID_STATUSES,
 )
 from errors import ValidationError
 
@@ -69,14 +69,15 @@ def parse_tags(value):
 
 
 def parse_id(value, message):
-    """Aceita só id inteiro positivo, como número ou texto de dígitos.
+    """Aceita só id inteiro positivo que o SQLite guarda, como número ou texto de dígitos.
 
     int(1.5) daria 1 e int(True) daria 1: o vínculo iria para outro registro.
+    Acima de SQLITE_INT_MAX, a consulta falharia com OverflowError (500).
     """
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= SQLITE_INT_MAX:
         return value
-    if isinstance(value, str) and value.isascii() and value.isdigit() and int(value) > 0:
-        return int(value)
     raise ValidationError(message)
 
 
@@ -85,9 +86,12 @@ def parse_int_filter(value, message):
     if not value:
         return None
     try:
-        return int(value)
+        number = int(value)
     except ValueError:
         raise ValidationError(message) from None
+    if abs(number) > SQLITE_INT_MAX:
+        raise ValidationError(message)
+    return number
 
 
 def validate_name(value):

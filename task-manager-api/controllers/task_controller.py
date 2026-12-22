@@ -21,9 +21,10 @@ def _get_or_404(task_id):
 def _resolve_reference(model, value, invalid_message, missing_message):
     """Devolve o id de um registro existente, ou None quando não há vínculo.
 
-    Id que não é inteiro positivo responde 400; inteiro válido inexistente, 404.
+    Só null desfaz o vínculo. Id que não é inteiro positivo (inclusive texto
+    vazio) responde 400; inteiro válido inexistente, 404.
     """
-    if value is None or value == '':
+    if value is None:
         return None
     record = model.find(validation.parse_id(value, invalid_message))
     if not record:
