@@ -105,20 +105,20 @@ A skill está em `.claude/skills/refactor-arch/`, com uma cópia idêntica em ca
 
 ### Estrutura do `SKILL.md` e das referências
 
-O `SKILL.md` tem 140 linhas e três partes:
+O `SKILL.md` tem 141 linhas e três partes:
 
 1. **Metadados.** `disable-model-invocation: true` faz a skill rodar só quando chamada com `/refactor-arch`, nunca por iniciativa do modelo. `allowed-tools` libera sem pergunta apenas ferramentas de leitura, que são o que as Fases 1 e 2 usam.
-2. **Regras invioláveis, no topo.** Nenhum arquivo do projeto muda antes do `y`, a não ser o relatório. Todo finding tem arquivo e linha conferidos. O contrato da API é preservado, e toda mudança de comportamento cita o finding que a justifica. O comando de execução original continua funcionando. O código original e os dados locais vão para backup. A aplicação sobe só em `127.0.0.1`. Nenhum processo que a skill não iniciou é encerrado. Nenhuma dependência nova é adicionada. Nenhuma verificação é marcada como feita sem ter sido executada.
+2. **Regras invioláveis, no topo.** Nenhum arquivo do projeto muda antes do `y`, nem o relatório: ele é impresso na Fase 2 e gravado só depois da resposta. Todo finding tem arquivo e linha conferidos. O contrato da API é preservado, e toda mudança de comportamento cita o finding que a justifica. O comando de execução original continua funcionando. O código original e os dados locais vão para backup. A aplicação sobe só em `127.0.0.1`. Nenhum processo que a skill não iniciou é encerrado. Nenhuma dependência nova é adicionada. Nenhuma verificação é marcada como feita sem ter sido executada.
 3. **As três fases, em passos numerados**, com uma tabela que diz qual referência ler e em que momento. As referências entram no contexto só quando a fase precisa delas, e não todas de uma vez.
 
 | Referência | Linhas | Lida em | Conteúdo |
 |---|---|---|---|
 | `project-analysis.md` | 142 | Fase 1 | detecção de linguagem, framework, banco, domínio e arquitetura; quais arquivos contar; formato do bloco `PHASE 1` |
 | `anti-patterns-catalog.md` | 287 | Fase 2 | 24 anti-patterns com severidade, sinais de detecção em Python e JavaScript e a transformação que os corrige |
-| `audit-report-template.md` | 83 | Fase 2 | formato do relatório, ordenação, regras de linha e numeração automática em `reports/` |
+| `audit-report-template.md` | 88 | Fase 2 | formato do relatório, ordenação, regras de linha e numeração automática em `reports/`, sem sobrescrever relatório anterior |
 | `mvc-guidelines.md` | 156 | Fase 3 | camadas, regra de dependência, estrutura-alvo por stack, configuração, erros e o caso de projeto com camadas parciais |
-| `refactoring-playbook.md` | 824 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
-| `validation.md` | 308 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, script de rodada, comparação, reauditoria e resumo final |
+| `refactoring-playbook.md` | 843 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
+| `validation.md` | 330 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
 
 O playbook usa um domínio neutro (eventos, reservas e clientes), diferente dos três projetos. Assim a skill aprende a transformação, e não a solução de um projeto específico. Uma busca no texto da skill confirmou que nenhum nome de tabela, rota ou classe dos projetos aparece na skill.
 
@@ -152,10 +152,10 @@ Antes de editar qualquer arquivo, a skill:
 
 1. copia o código original para uma pasta de trabalho fora do projeto;
 2. monta o inventário de rotas e um plano de requisições com casos de sucesso e de erro;
-3. tira de cena os bancos locais;
+3. tira de cena os bancos locais e força bancos descartáveis (arquivo novo na pasta de trabalho ou em memória) no seed e nas rodadas. Se não consegue comprovar que o banco efetivo é descartável, não grava nada;
 4. roda o plano contra o original, com os avisos de API obsoleta ligados (`python -W default`, `node --trace-deprecation`).
 
-Depois de refatorar, roda o mesmo plano, compara as respostas e exige que toda diferença esteja na lista de mudanças intencionais. Também confere que as rotas administrativas respondem 401 sem token, refaz a auditoria estática e devolve os dados que tirou de cena.
+Depois de refatorar, roda o mesmo plano, compara as respostas e exige que toda diferença esteja na lista de mudanças intencionais. Também confere que as rotas administrativas respondem 401 sem token, refaz a auditoria estática e devolve os dados que tirou de cena. No fim de cada rodada, encerra só o processo que ela mesma iniciou.
 
 ### Desafios encontrados e como foram resolvidos
 
@@ -163,7 +163,7 @@ Depois de refatorar, roda o mesmo plano, compara as respostas e exige que toda d
 - **Erros no próprio playbook.** Uma revisão independente da skill achou 16 problemas antes da primeira execução, e uma segunda revisão achou mais um, no script de rodada. Alguns exemplos:
   - a transformação de injeção de dependência perdia a criação do schema e do seed;
   - um teste de chave em `sqlite3.Row` olhava os valores, e não as chaves;
-  - as transações no Express dividiam uma única conexão entre requisições simultâneas, o que foi resolvido com uma fila de transações;
+  - as transações no Express dividiam uma única conexão entre requisições simultâneas, o que foi resolvido com uma fila de transações. A revisão independente da entrega mostrou que leituras e gravações avulsas também precisavam passar pela fila (ver Resultados);
   - a Fase 2 rodava a aplicação para achar avisos de API obsoleta, o que contrariava a regra de não executar nada antes do `y`. Essa conferência passou para a rodada "antes" da Fase 3.
 - **Shell do Windows.** No Claude Code para Windows, variáveis do bash não sobrevivem entre comandos, e o plano de requisições pode vir com fim de linha CRLF ou sem quebra na última linha. Por isso a rodada virou um script único (`rodada.sh`), que trata os dois casos e recebe a pasta de trabalho por parâmetro.
 - **Rede.** Os originais escutam em `0.0.0.0`, e os Flask ainda sobem com o depurador ligado. A regra de subir só em `127.0.0.1` foi escrita primeiro para o Flask. Antes do projeto 2, foi estendida ao Node.js com o módulo `localhost-only.js` (commit `47e9a69`).
@@ -178,10 +178,10 @@ A skill foi executada uma vez em cada projeto, em 21/12/2026, com o Claude Code.
 | Projeto | Commit do resultado |
 |---|---|
 | `code-smells-project` | `6eba9b6` |
-| `ecommerce-api-legacy` | `f412bda`, mais o ajuste manual `1606ad8` |
-| `task-manager-api` | `e309896` |
+| `ecommerce-api-legacy` | `f412bda`, mais os ajustes manuais `1606ad8` e `7dcbe28` |
+| `task-manager-api` | `e309896`, mais o ajuste manual `4334f53` |
 
-Nenhum resultado foi editado à mão, com exceção do ajuste `1606ad8`, explicado abaixo.
+Nenhum resultado foi editado à mão, com exceção do ajuste `1606ad8`, explicado em Mudanças de comportamento, e dos ajustes `7dcbe28` e `4334f53`, que vieram da revisão independente descrita no fim desta seção.
 
 ### Resumo das auditorias
 
@@ -288,7 +288,7 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
   - a aplicação sobe em `127.0.0.1` com debug desligado.
 - **`code-smells-project`:** cancelar um pedido devolve o estoque, alterar um pedido inexistente responde 404 e excluir um produto já vendido responde 409.
 - **`ecommerce-api-legacy`:** o checkout é uma transação única, e um cartão recusado não grava mais o usuário. O relatório financeiro tem ordem fixa e é montado com uma única consulta.
-- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido.
+- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar.
 
 **Ajuste manual no projeto 2 (`1606ad8`).** A skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também as matrículas e os pagamentos, e pediu confirmação disso. Apagar pagamento altera o histórico financeiro: na baseline, a receita do relatório caiu de 1.991 para 497. A exclusão passou a anonimizar o usuário, limpando nome, e-mail e senha e mantendo matrículas e pagamentos. Com isso, o relatório depois da exclusão voltou a ser idêntico ao do original, com o aluno como "Unknown" e a receita intacta, mas sem dado pessoal retido.
 
@@ -307,7 +307,7 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
 | Findings ordenados por severidade | ✓ | ✓ | ✓ |
 | Mínimo de 5 findings | ✓ 25 | ✓ 22 | ✓ 19 |
 | Detecção de APIs obsoletas | ✓ nenhuma encontrada | ✓ lockfile | ✓ `utcnow`, `Query.get` |
-| Pausa e pede confirmação antes da Fase 3 | ✓ | ✓ | ✓ |
+| Pausa e pede confirmação antes da Fase 3 | ✓ ¹ | ✓ ¹ | ✓ ¹ |
 | **Fase 3** | | | |
 | Estrutura de diretórios segue MVC | ✓ | ✓ | ✓ |
 | Configuração extraída para módulo de config | ✓ | ✓ | ✓ |
@@ -318,6 +318,8 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
 | Entry point claro | ✓ `app.py` | ✓ `src/app.js` | ✓ `app.py` |
 | Aplicação inicia sem erros | ✓ | ✓ | ✓ |
 | Endpoints originais respondem corretamente | ✓ | ✓ | ✓ |
+
+¹ Nas três execuções a skill pausou antes de refatorar, mas gravou o relatório em `reports/` antes da pergunta, como a versão da época mandava. A versão atual só grava depois do `y` (commit `ee5c41b`; ver Revisão independente).
 
 ### Aplicações rodando depois da refatoração
 
@@ -397,6 +399,23 @@ Seed concluído com sucesso!
 | `task-manager-api` | o login ainda devolve um token que nenhuma rota confere; importar `app.py` ainda cria as tabelas |
 | Todos | os segredos antigos continuam no histórico do git e precisam ser trocados |
 
+### Revisão independente
+
+Depois do commit `92322f6`, uma revisão independente leu a skill e, segundo o parecer, rodou de novo as três APIs, com 51 chamadas ao original e 69 ao refatorado. Os achados abaixo foram confirmados aqui antes da correção. Os dois de código foram reproduzidos com banco em memória, sem subir servidor; os três da skill foram conferidos no texto dela.
+
+| Achado | Onde | Correção | Commit |
+|---|---|---|---|
+| Uma leitura ou gravação avulsa caía dentro da transação aberta de um checkout. O relatório via uma venda ainda não confirmada, e o `ROLLBACK` de um checkout com falha desfazia uma anonimização já respondida com 200. | projeto 2 | Todo acesso ao banco passa pela fila da conexão única. Dentro da transação, o acesso é direto. | `7dcbe28` |
+| `user_id: 1.5` ou `true` vinculava a task ao usuário 1, com 201; o original respondia 404. O mesmo valia para `category_id`. | projeto 3 | Só inteiro positivo, como número ou texto de dígitos. O resto responde 400 sem gravar; inteiro inexistente continua 404. | `4334f53` |
+| A skill gravava o relatório antes da pergunta e podia sobrescrever um relatório anterior do mesmo projeto. | skill | O relatório é gravado só depois do `y`, sempre com número novo. | `ee5c41b` |
+| A validação isolava só os bancos dentro da pasta do projeto. Um `DATABASE_URL` no ambiente ou no `.env` poderia receber o seed. | skill | Seed e rodadas usam banco descartável por variável. Sem isolamento comprovado, nada é gravado. | `ee5c41b` |
+| No fim da rodada, o script encerrava quem estivesse escutando na porta. | skill | Encerra só o processo que iniciou; se a porta estiver com outro, avisa e não encerra. | `ee5c41b` |
+
+- **Testes depois das correções.** No projeto 2: o rollback não desfaz mais a anonimização, 10 checkouts simultâneos criam um usuário, e as rotas respondem como antes (401 sem token, 404 no segundo delete). No projeto 3: os valores da baseline (inteiros válidos e 999) mantêm 201/200 e 404, e os inválidos respondem 400 sem gravar. O script de rodada revisado foi executado contra um servidor descartável em `127.0.0.1` e liberou a porta.
+- **Limite.** As três execuções da skill foram feitas com a versão anterior. A skill corrigida não foi executada de novo nos projetos.
+- **Também apontado:** a falta do bloco `PHASE 1` na execução do projeto 3, já marcada com ✗ no checklist. Continua pendente.
+- **Pontos herdados que ficaram como estavam.** No projeto 1, `preco_max=0` é ignorado na busca, e o resumo de vendas soma pedidos cancelados. Os dois comportamentos já existiam no original.
+
 ## Como Executar
 
 ### Pré-requisitos
@@ -418,8 +437,8 @@ cd code-smells-project      # ou ecommerce-api-legacy, ou task-manager-api
 claude "/refactor-arch"
 ```
 
-1. A skill imprime a análise (Fase 1) e o relatório de auditoria (Fase 2), grava o relatório em `reports/audit-project-N.md` e pergunta `Proceed with refactoring (Phase 3)? [y/n]`.
-2. Responda `y` para refatorar. Qualquer outra resposta encerra sem alterar o projeto.
+1. A skill imprime a análise (Fase 1) e o relatório de auditoria (Fase 2) e pergunta `Proceed with refactoring (Phase 3)? [y/n]`. Até aqui, nada é gravado.
+2. Responda `y` para refatorar: a skill grava o relatório em `reports/audit-project-N.md`, com o próximo número livre, e segue para a Fase 3. Qualquer outra resposta encerra sem gravar nada.
 3. No fim, a skill imprime o bloco `PHASE 3: REFACTORING COMPLETE`, com a nova estrutura, as mudanças de comportamento, a validação e as pendências. Ela não faz commit.
 
 ### Rodar os projetos refatorados
