@@ -34,7 +34,7 @@ async function createApp({ config, logger }) {
   app.use(express.json());
   app.use(checkoutRoutes(new CheckoutController({ db, users, courses, enrollments, payments, auditLogs, paymentGateway })));
   app.use(reportRoutes(new ReportController({ enrollments }), requireAdmin));
-  app.use(userRoutes(new UserController({ db, users, enrollments, payments }), requireAdmin));
+  app.use(userRoutes(new UserController({ users }), requireAdmin));
   app.use((req, res, next) => next(new NotFoundError('Rota não encontrada')));
   app.use(errorHandler(logger));
 

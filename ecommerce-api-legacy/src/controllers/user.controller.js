@@ -1,16 +1,11 @@
 const { NotFoundError } = require('../errors');
 
 class UserController {
-  constructor({ db, users, enrollments, payments }) {
-    Object.assign(this, { db, users, enrollments, payments });
-  }
+  constructor({ users }) { this.users = users; }
 
-  deleteUser(id) {
-    return this.db.transaction(async () => {
-      await this.payments.deleteByUser(id);
-      await this.enrollments.deleteByUser(id);
-      if (!await this.users.delete(id)) throw new NotFoundError('Usuário não encontrado');
-    });
+  // Um único UPDATE: não precisa de transação. Id inexistente ou já excluído => 404.
+  async deleteUser(id) {
+    if (!await this.users.anonymize(id)) throw new NotFoundError('Usuário não encontrado');
   }
 }
 

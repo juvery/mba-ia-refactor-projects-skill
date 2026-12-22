@@ -14,8 +14,11 @@ class UserModel {
     return lastID;
   }
 
-  async delete(id) {
-    const { changes } = await this.db.run('DELETE FROM users WHERE id = ?', [id]);
+  // Exclusão por anonimização: remove os dados pessoais e mantém a linha, para que
+  // matrículas e pagamentos (histórico financeiro) continuem íntegros.
+  async anonymize(id) {
+    const { changes } = await this.db.run(
+      'UPDATE users SET name = NULL, email = NULL, pass = NULL WHERE id = ? AND email IS NOT NULL', [id]);
     return changes > 0;
   }
 }

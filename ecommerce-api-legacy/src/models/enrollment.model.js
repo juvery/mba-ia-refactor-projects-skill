@@ -6,10 +6,6 @@ class EnrollmentModel {
     return lastID;
   }
 
-  deleteByUser(userId) {
-    return this.db.run('DELETE FROM enrollments WHERE user_id = ?', [userId]);
-  }
-
   // Uma linha por matrícula; cursos sem matrícula vêm com enrollment_id nulo.
   listByCourse() {
     return this.db.all(`
