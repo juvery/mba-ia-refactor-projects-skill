@@ -18,25 +18,25 @@ def _get_or_404(task_id):
     return task
 
 
-def _resolve_reference(model, value, message):
-    """Devolve o id de um registro existente, ou None quando não há vínculo."""
-    if not value:
+def _resolve_reference(model, value, invalid_message, missing_message):
+    """Devolve o id de um registro existente, ou None quando não há vínculo.
+
+    Id que não é inteiro positivo responde 400; inteiro válido inexistente, 404.
+    """
+    if value is None or value == '':
         return None
-    try:
-        record = model.find(int(value))
-    except (TypeError, ValueError):
-        record = None
+    record = model.find(validation.parse_id(value, invalid_message))
     if not record:
-        raise NotFoundError(message)
+        raise NotFoundError(missing_message)
     return record.id
 
 
 def _resolve_user(value):
-    return _resolve_reference(User, value, 'Usuário não encontrado')
+    return _resolve_reference(User, value, 'Usuário inválido', 'Usuário não encontrado')
 
 
 def _resolve_category(value):
-    return _resolve_reference(Category, value, 'Categoria não encontrada')
+    return _resolve_reference(Category, value, 'Categoria inválida', 'Categoria não encontrada')
 
 
 FIELD_PARSERS = {

@@ -68,6 +68,18 @@ def parse_tags(value):
     raise ValidationError('Tags inválidas')
 
 
+def parse_id(value, message):
+    """Aceita só id inteiro positivo, como número ou texto de dígitos.
+
+    int(1.5) daria 1 e int(True) daria 1: o vínculo iria para outro registro.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit() and int(value) > 0:
+        return int(value)
+    raise ValidationError(message)
+
+
 def parse_int_filter(value, message):
     """Converte um filtro da query string; vazio significa sem filtro."""
     if not value:
