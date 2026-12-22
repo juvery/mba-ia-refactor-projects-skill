@@ -90,13 +90,29 @@ Prepare as dependências **dentro do projeto**, no lugar que o ecossistema usa:
 
 ## 5. Isolar os dados do usuário
 
-As duas rodadas partem do mesmo estado inicial, sem destruir dados existentes.
+As duas rodadas partem do mesmo estado inicial, sem destruir dados existentes. Seed, reset e as próprias rodadas gravam no banco: **nenhuma escrita acontece antes de você comprovar que o banco efetivo é descartável.**
+
+**Primeiro, descubra para onde a configuração aponta.** O banco pode estar fora da pasta do projeto:
+
+- procure no código as variáveis de banco que ele lê (`DATABASE_URL`, `DATABASE_PATH`, `DB_PATH`, `SQLALCHEMY_DATABASE_URI`, `MONGO_URL` e semelhantes), nas duas versões: a original e a refatorada, que pode passar a ler variáveis novas;
+- confira se elas estão definidas no ambiente (`env | grep -iE 'database|db_|sqlite|mongo'`) ou num `.env` do projeto. **Não imprima valores com senha**: mostre só o nome da variável e o tipo de banco;
+- confira os arquivos que o código abre por caminho absoluto ou relativo a outra pasta.
+
+**Depois, force bancos descartáveis em toda execução**, na mesma linha do comando (seed, rodada "antes" e rodada "depois"):
+
+- SQLite por URL ou caminho: aponte cada variável para um arquivo **novo** em `<WORK>/dados-<rodada>/`, com caminho absoluto no formato do `cygpath -m`. Exemplo: `DATABASE_URL="sqlite:///C:/.../dados-after/app.db"`. Variável definida na linha do comando prevalece sobre o `.env` (o `load_dotenv` e o `dotenv` do Node não sobrescrevem o ambiente).
+- Banco em memória disponível por variável: use-o. Exemplo: `DB_PATH=:memory:` no Express.
+- Banco em servidor (PostgreSQL, MySQL, MongoDB) ou caminho que você não consegue redirecionar: **não rode seed, reset nem rodadas**. Pare e informe o usuário, com o motivo. A validação vira só "a aplicação sobe", sem requisições que gravam.
+
+**Antes do primeiro seed ou rodada, confirme o banco efetivo:** ele está em `<WORK>`, em memória, ou dentro do projeto com backup confirmado (passos abaixo). Se não for possível comprovar, não faça nenhuma escrita.
+
+Para os arquivos de dados que o código original cria dentro do projeto:
 
 1. **Liste** os arquivos de dados locais do projeto: `*.db`, `*.sqlite`, `*.sqlite3` e `instance/`.
 2. **Mova** os que existirem para `<WORK>/backup-dados/`, preservando o caminho relativo, com `mv -n`. Assim nada sobrescreve um backup.
 3. **Confira** que cada arquivo chegou ao backup antes de seguir. Nunca apague um arquivo de dados que não tenha cópia confirmada.
 4. **Antes de cada rodada**, apague só os arquivos de dados que a rodada anterior criou. Eles não estão no backup e foram gerados pela validação.
-5. **Preparação documentada:** se o projeto tem um passo de preparação, rode antes de cada rodada com o interpretador da seção 4. Exemplo: um script de seed indicado no README.
+5. **Preparação documentada:** se o projeto tem um passo de preparação, rode antes de cada rodada com o interpretador da seção 4 e **as mesmas variáveis de banco descartável da rodada**. Exemplo: um script de seed indicado no README.
 6. **No fim** (seção 11), devolva os arquivos do backup aos lugares originais.
 
 Banco em memória não precisa de nada disso: o reinício do processo já limpa.
@@ -145,7 +161,7 @@ chamar() {  # $1=saída, $2=N, $3=método, $4=caminho, $5=corpo, $6=usar token (
 }
 
 if [ -n "$(listener_pid)" ]; then echo "ABORTADO: a porta $PORTA já está em uso por outro processo"; exit 2; fi
-PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &
+PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &  # a porta estava livre: quem escutar nela agora é o processo iniciado aqui
 for _ in $(seq 1 60); do [ -n "$(listener_pid)" ] && break; sleep 0.5; done
 SERVIDOR="$(listener_pid)"
 if [ -z "$SERVIDOR" ]; then echo "FALHA NO BOOT"; tail -40 "$DIR/server.log"; exit 3; fi
@@ -168,14 +184,17 @@ if [ "$RODADA" = "after" ]; then  # rotas admin sem token: esperado 401
   done < "$WORK/plan.tsv"
 fi
 
-encerrar "$SERVIDOR"
+encerrar "$SERVIDOR"   # no Windows o taskkill //T leva junto os processos filhos
 for _ in $(seq 1 20); do [ -z "$(listener_pid)" ] && break; sleep 0.5; done
-if [ -n "$(listener_pid)" ]; then encerrar "$(listener_pid)"; fi  # ex.: processo filho do reloader
-[ -z "$(listener_pid)" ] && echo "OK: rodada $RODADA concluída; porta $PORTA livre" || echo "ATENÇÃO: porta $PORTA ainda ocupada"
+RESTANTE="$(listener_pid)"
+if [ -z "$RESTANTE" ]; then echo "OK: rodada $RODADA concluída; porta $PORTA livre"
+elif [ "$RESTANTE" = "$SERVIDOR" ]; then encerrar "$SERVIDOR"; echo "ATENÇÃO: o servidor $SERVIDOR precisou de um segundo encerramento"
+else echo "ATENÇÃO: a porta $PORTA está com o processo $RESTANTE, que não é o $SERVIDOR iniciado pela rodada. Nada foi encerrado: confira e informe o usuário"
+fi
 ```
 
 - O script **aborta** se a porta já estiver ocupada antes do boot. Assim ele nunca confunde outro servidor com a aplicação, nem encerra um processo do usuário.
-- Ele só encerra o processo que passou a escutar na porta depois do boot que ele próprio fez.
+- Ele só encerra o processo que passou a escutar na porta depois do boot que ele próprio fez. Se no fim a porta estiver com outro processo, ele avisa e não encerra nada.
 - **Porta:** é a do original. Se estiver ocupada por outro programa, pare e informe o usuário. Não encerre o processo dele.
 
 ## 7. Rodada "antes"
@@ -190,6 +209,8 @@ SO_LOCALHOST=1 bash "<WORK>/rodada.sh" "<WORK>" before <porta> \
 SO_LOCALHOST=1 bash "<WORK>/rodada.sh" "<WORK>" before <porta> \
   node -r "$(cygpath -m "<WORK>" 2>/dev/null || echo "<WORK>")/localhost-only.js" --trace-deprecation <arquivo de entrada>
 ```
+
+- **Banco:** acrescente na mesma linha as variáveis de banco descartável da seção 5, apontando para `<WORK>/dados-before/`. Se o código original fixa o caminho do banco sem ler variável, o backup da seção 5 é o que protege os dados.
 
 - **Node:** crie `<WORK>/localhost-only.js` uma vez, pelo bash (heredoc com `'EOF'`), com este conteúdo:
 
@@ -230,6 +251,7 @@ ADMIN_TOKEN=refactor-arch-validation HOST=127.0.0.1 SO_LOCALHOST=1 \
 
 - A rodada "depois" usa o comando de execução original (`python app.py`), para provar que ele continua funcionando. O `SO_LOCALHOST=1` confirma que a configuração refatorada respeita o host `127.0.0.1`. Por isso, na rodada "depois", não use o `localhost-only.js`: o `listen` refatorado precisa receber o host da configuração (`app.listen(config.port, config.host)`).
 
+- **Banco:** acrescente na mesma linha as variáveis de banco descartável da seção 5, apontando para `<WORK>/dados-after/`. O código refatorado costuma ler o banco de variável ou de `.env`: sem isso, a rodada pode gravar no banco que o `.env` do usuário indica.
 - O script repete o plano, envia o token nas linhas `ADMIN=sim` e, no fim, chama essas rotas **sem** o token. O resultado vai para `results-noauth.tsv`, e o esperado é 401.
 - Leia o `after/server.log` e confirme que não há exceção nem traceback.
 - Antes da rodada, refaça os passos 4 e 5 da seção 5: apague os dados da rodada anterior e rode a preparação.

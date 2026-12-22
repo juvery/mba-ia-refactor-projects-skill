@@ -485,23 +485,39 @@ def reservar(self, cliente_id, evento_id, quantidade):
 - O `UPDATE ... WHERE vagas >= ?` com checagem do `rowcount` elimina o "confere e depois age".
 - **Status e mensagem** são os do original (aqui, 400). Um status diferente, como 409, é mudança de comportamento e só entra se corrigir um finding.
 
-**Node (sqlite3 com uma conexão única):** use helpers promisificados (T14) e uma fila. Assim, duas requisições não abrem `BEGIN` na mesma conexão ao mesmo tempo, e o `ROLLBACK` de uma não desfaz o trabalho da outra.
+**Node (sqlite3 com uma conexão única):** use helpers promisificados (T14) e uma fila **para todo acesso ao banco**, não só para as transações. Na conexão única, o SQLite trata como parte da transação aberta qualquer comando que chegue por ela. Uma leitura avulsa veria dados ainda não confirmados, e uma gravação avulsa (ex.: anonimizar um usuário) seria desfeita pelo `ROLLBACK` de outra requisição, depois de já ter respondido 200. O código que já está dentro da transação usa a conexão direto: se entrasse na fila, esperaria a si mesmo.
 
 ```javascript
 // src/models/database.js
-let fila = Promise.resolve();
-function withTransaction(db, trabalho) {
-  const execucao = fila.then(async () => {
-    await db.run('BEGIN');
-    try { const r = await trabalho(); await db.run('COMMIT'); return r; }
-    catch (err) { await db.run('ROLLBACK'); throw err; }
-  });
-  fila = execucao.catch(() => {});   // a fila continua mesmo se esta transação falhar
-  return execucao;
+const { AsyncLocalStorage } = require('node:async_hooks');
+
+class Database {
+  constructor(conexao) { this.conexao = conexao; this.fila = Promise.resolve(); this.contexto = new AsyncLocalStorage(); }
+
+  // run/get/all públicos: fora de transação, entram na fila; dentro, executam direto
+  run(sql, params = []) { return this.#executar(() => this.#run(sql, params)); }
+  get(sql, params = []) { return this.#executar(() => this.#get(sql, params)); }
+
+  transacao(trabalho) {
+    if (this.contexto.getStore()) return trabalho();          // já dentro: junta-se a ela
+    return this.#enfileirar(() => this.contexto.run(true, async () => {
+      await this.#run('BEGIN');
+      try { const r = await trabalho(); await this.#run('COMMIT'); return r; }
+      catch (err) { await this.#run('ROLLBACK'); throw err; }
+    }));
+  }
+
+  #executar(op) { return this.contexto.getStore() ? op() : this.#enfileirar(op); }
+  #enfileirar(op) {
+    const execucao = this.fila.then(op);
+    this.fila = execucao.catch(() => {});   // a fila continua mesmo se esta operação falhar
+    return execucao;
+  }
+  // #run e #get: as funções promisificadas da T14, chamando a conexão direto
 }
 
 // controller
-const reservaId = await withTransaction(db, async () => {
+const reservaId = await db.transacao(async () => {
   const { changes } = await db.run('UPDATE eventos SET vagas = vagas - ? WHERE id = ? AND vagas >= ?', [qtd, eventoId, qtd]);
   if (changes === 0) throw new AppError('Sem vagas para o evento', 400);
   const { lastID } = await db.run('INSERT INTO reservas (cliente_id, evento_id, quantidade) VALUES (?, ?, ?)', [clienteId, eventoId, qtd]);
@@ -515,6 +531,8 @@ const reservaId = await withTransaction(db, async () => {
 - **UPDATE/DELETE:** confira `rowcount`/`changes`. Se for 0, lance `NotFoundError` (404) e liste a mudança, se o original respondia 200.
 - **DELETE de pai:** apague ou trate os filhos na mesma transação, ou recuse com 409, conforme a regra visível no código.
 - **Efeito prometido:** se a mensagem ou o log original promete um efeito (ex.: "estornar"), implemente o efeito e liste a mudança.
+
+**Como testar a fila:** suspenda uma transação no meio (um `await` com espera antes de lançar um erro), faça uma leitura e uma gravação avulsas nesse intervalo e confira, depois do `ROLLBACK`, que a leitura não viu o dado provisório e que a gravação avulsa persistiu.
 
 ---
 
@@ -595,6 +613,7 @@ for item in itens:
 - Use a mesma mensagem e o mesmo status que o original já usava para casos parecidos.
 - Valide formato (e-mail, cor `#RRGGBB`) quando já existe um validador no projeto ou quando o campo tem formato óbvio pelo schema.
 - No JSON ausente ou inválido, use `request.get_json(silent=True)` e responda 400, nunca 415 ou 500.
+- **Id de referência** (`cliente_id`, `evento_id` no corpo): aceite só inteiro positivo, ou texto só de dígitos. **Nunca converta com `int(valor)` ou `Number(valor)` sem checar o tipo:** `int(1.5)` e `int(True)` dão 1, e o registro fica vinculado a outro cliente. Fração, booleano, zero e negativo respondem 400 sem gravar. Inteiro válido que não existe continua 404, e `null` só desfaz o vínculo onde o original permitia.
 
 ---
 

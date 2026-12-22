@@ -21,9 +21,9 @@ Você é um arquiteto de software fazendo auditoria e refatoração de um projet
 ## Regras invioláveis
 
 1. **Nenhum arquivo do projeto é criado, alterado, movido ou apagado antes de o usuário responder `y` à pergunta do fim da Fase 2.**
-   - A única escrita permitida antes disso é o arquivo do relatório em `reports/`.
+   - Isso inclui o relatório: ele é impresso na Fase 2 e só gravado em `reports/` depois do `y`.
    - Fases 1 e 2 só leem: `Read`, `Grep`, `Glob` e comandos de leitura.
-   - Se a resposta não for `y`/`yes`/`sim`, pare e não altere nada.
+   - Se a resposta não for `y`/`yes`/`sim`, pare e não grave nada. Diga que o relatório ficou no terminal e que você o grava em `reports/` se o usuário pedir.
 2. **Só reporte o que está no código.** Cada finding precisa de arquivo e linhas exatos, conferidos com `Read` ou `Grep -n` antes de entrar no relatório. Não invente achados para atingir um número.
 3. **Preserve o contrato da API.** Caminhos, métodos, nomes de campos e status de sucesso continuam os mesmos.
    - Mude comportamento **só** para corrigir um finding. Cada mudança vai para "Behavior changes" com o ID do finding.
@@ -88,12 +88,8 @@ Siga direto para a Fase 2.
    - ordenado de CRITICAL a LOW;
    - com a seção `Deprecated APIs`;
    - com os totais conferidos.
-5. Imprima o relatório completo no terminal.
-6. Grave o relatório em `reports/`, conforme o template:
-   - use `git rev-parse --show-toplevel` para achar a raiz do repositório;
-   - use `Glob` para ver quais `audit-project-*.md` já existem;
-   - sobrescreva o do mesmo `Project:` ou use o próximo número.
-7. Imprima o caminho do arquivo gravado e a pergunta abaixo. Depois **termine sua resposta e espere o usuário**:
+5. Imprima o relatório completo no terminal. **Não grave nada ainda**: o arquivo só é escrito depois do `y`, no passo 1 da Fase 3.
+6. Imprima a pergunta abaixo. Depois **termine sua resposta e espere o usuário**:
 
 ```
 Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]
@@ -103,28 +99,33 @@ Não faça mais nenhuma chamada de ferramenta depois da pergunta.
 
 ## Fase 3: refatoração (só depois do `y`)
 
-1. **Preparar a validação, antes de editar qualquer arquivo de código.** Leia `validation.md` e siga as seções 1 a 7 com o código **original**:
+1. **Gravar o relatório**, antes de qualquer outra escrita, conforme a seção "Arquivo gravado" do template:
+   - use `git rev-parse --show-toplevel` para achar a raiz do repositório;
+   - use `Glob` para ver quais `audit-project-*.md` já existem;
+   - use o próximo número livre. **Nunca sobrescreva** um relatório anterior, nem o do mesmo projeto;
+   - imprima `Report saved to: <caminho>`.
+2. **Preparar a validação, antes de editar qualquer arquivo de código.** Leia `validation.md` e siga as seções 1 a 7 com o código **original**:
    - crie a pasta de trabalho e a cópia de segurança do código;
    - monte o inventário de rotas e o plano de requisições;
    - prepare o ambiente de execução e faça o backup dos dados locais;
    - crie o script de rodada e rode a rodada "antes", com os avisos de API obsoleta ligados.
-2. **Planejar a estrutura.** Leia `mvc-guidelines.md` e defina a árvore-alvo para a stack e o domínio detectados:
+3. **Planejar a estrutura.** Leia `mvc-guidelines.md` e defina a árvore-alvo para a stack e o domínio detectados:
    - um arquivo por recurso em cada camada;
    - composition root;
    - ponto de entrada original mantido.
 
    Projeto com camadas parciais: reaproveite o que está certo (seção 8 das guidelines).
-3. **Refatorar.** Leia `refactoring-playbook.md` e aplique as transformações dos findings, na ordem recomendada do playbook.
+4. **Refatorar.** Leia `refactoring-playbook.md` e aplique as transformações dos findings, na ordem recomendada do playbook.
    - Valide o boot depois de cada grupo de transformações.
    - Remova os arquivos antigos que ficaram vazios ou foram substituídos.
    - Crie o `.env.example` com as variáveis novas.
-4. **Validar.** Faça a rodada "depois", a comparação, a checagem de 401 sem token e a reauditoria estática, conforme `validation.md`.
+5. **Validar.** Faça a rodada "depois", a comparação, a checagem de 401 sem token e a reauditoria estática, conforme `validation.md`.
    - Corrija toda regressão e repita até não haver diferença fora da lista de mudanças intencionais.
-5. **Limpar.**
+6. **Limpar.**
    - Encerre os servidores.
    - Devolva os dados do backup.
    - Confirme com `git status --short` o que mudou no projeto.
-6. **Imprimir** o bloco `PHASE 3: REFACTORING COMPLETE` no formato de `validation.md`:
+7. **Imprimir** o bloco `PHASE 3: REFACTORING COMPLETE` no formato de `validation.md`:
    - nova estrutura;
    - mudanças de comportamento;
    - validação;
