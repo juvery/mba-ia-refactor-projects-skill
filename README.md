@@ -118,7 +118,7 @@ O `SKILL.md` tem 141 linhas e três partes:
 | `audit-report-template.md` | 88 | Fase 2 | formato do relatório, ordenação, regras de linha e numeração automática em `reports/`, sem sobrescrever relatório anterior |
 | `mvc-guidelines.md` | 156 | Fase 3 | camadas, regra de dependência, estrutura-alvo por stack, configuração, erros e o caso de projeto com camadas parciais |
 | `refactoring-playbook.md` | 843 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
-| `validation.md` | 330 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
+| `validation.md` | 338 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
 
 O playbook usa um domínio neutro (eventos, reservas e clientes), diferente dos três projetos. Assim a skill aprende a transformação, e não a solução de um projeto específico. Uma busca no texto da skill confirmou que nenhum nome de tabela, rota ou classe dos projetos aparece na skill.
 
@@ -288,7 +288,7 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
   - a aplicação sobe em `127.0.0.1` com debug desligado.
 - **`code-smells-project`:** cancelar um pedido devolve o estoque, alterar um pedido inexistente responde 404 e excluir um produto já vendido responde 409.
 - **`ecommerce-api-legacy`:** o checkout é uma transação única, e um cartão recusado não grava mais o usuário. O relatório financeiro tem ordem fixa e é montado com uma única consulta.
-- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar.
+- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar. O original respondia 404 para fração e texto, aceitava `true` como o id 1 e gravava 0 para `0` e `false`.
 
 **Ajuste manual no projeto 2 (`1606ad8`).** A skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também as matrículas e os pagamentos, e pediu confirmação disso. Apagar pagamento altera o histórico financeiro: na baseline, a receita do relatório caiu de 1.991 para 497. A exclusão passou a anonimizar o usuário, limpando nome, e-mail e senha e mantendo matrículas e pagamentos. Com isso, o relatório depois da exclusão voltou a ser idêntico ao do original, com o aluno como "Unknown" e a receita intacta, mas sem dado pessoal retido.
 
@@ -406,12 +406,16 @@ Depois do commit `92322f6`, uma revisão independente leu a skill e, segundo o p
 | Achado | Onde | Correção | Commit |
 |---|---|---|---|
 | Uma leitura ou gravação avulsa caía dentro da transação aberta de um checkout. O relatório via uma venda ainda não confirmada, e o `ROLLBACK` de um checkout com falha desfazia uma anonimização já respondida com 200. | projeto 2 | Todo acesso ao banco passa pela fila da conexão única. Dentro da transação, o acesso é direto. | `7dcbe28` |
-| `user_id: 1.5` ou `true` vinculava a task ao usuário 1, com 201; o original respondia 404. O mesmo valia para `category_id`. | projeto 3 | Só inteiro positivo, como número ou texto de dígitos. O resto responde 400 sem gravar; inteiro inexistente continua 404. | `4334f53` |
+| `user_id: 1.5` vinculava a task ao usuário 1, com 201; o original respondia 404. O mesmo valia para `category_id: 2.7`. | projeto 3 | Só inteiro positivo, como número ou texto de dígitos. O resto responde 400 sem gravar; inteiro inexistente continua 404. Para `true`, `0` e `false`, que o original aceitava, o 400 é mudança intencional (validação de entrada, AP-14). | `4334f53` |
 | A skill gravava o relatório antes da pergunta e podia sobrescrever um relatório anterior do mesmo projeto. | skill | O relatório é gravado só depois do `y`, sempre com número novo. | `ee5c41b` |
 | A validação isolava só os bancos dentro da pasta do projeto. Um `DATABASE_URL` no ambiente ou no `.env` poderia receber o seed. | skill | Seed e rodadas usam banco descartável por variável. Sem isolamento comprovado, nada é gravado. | `ee5c41b` |
-| No fim da rodada, o script encerrava quem estivesse escutando na porta. | skill | Encerra só o processo que iniciou; se a porta estiver com outro, avisa e não encerra. | `ee5c41b` |
+| No fim da rodada, o script encerrava quem estivesse escutando na porta. | skill | O script guarda a referência do processo iniciado. Se a porta estiver com outro processo, aborta ou avisa, sem encerrar nada. | `ee5c41b` e `bb81afc` |
 
-- **Testes depois das correções.** No projeto 2: o rollback não desfaz mais a anonimização, 10 checkouts simultâneos criam um usuário, e as rotas respondem como antes (401 sem token, 404 no segundo delete). No projeto 3: os valores da baseline (inteiros válidos e 999) mantêm 201/200 e 404, e os inválidos respondem 400 sem gravar. O script de rodada revisado foi executado contra um servidor descartável em `127.0.0.1` e liberou a porta.
+- **Testes depois das correções.**
+  - **Baselines independentes repetidas na versão atual:** no projeto 2, 10 de 10 respostas iguais às de antes dos ajustes; no projeto 3, 54 de 54 iguais, desconsiderando os campos gerados pelo relógio (`created_at`, `updated_at`, `generated_at` e a `due_date` que o seed calcula a partir da data atual).
+  - **Projeto 2:** o rollback de um checkout não desfaz mais a anonimização, e a leitura feita durante a transação não vê a venda provisória. Dez checkouts simultâneos com o mesmo e-mail criam um usuário.
+  - **Projeto 3:** fração, booleano, zero, negativo e texto respondem 400, e nada é gravado.
+  - **Script de rodada revisado:** foi executado contra um servidor descartável em `127.0.0.1`. Encerrou o próprio processo e liberou a porta, e uma falha de boot foi detectada na hora.
 - **Limite.** As três execuções da skill foram feitas com a versão anterior. A skill corrigida não foi executada de novo nos projetos.
 - **Também apontado:** a falta do bloco `PHASE 1` na execução do projeto 3, já marcada com ✗ no checklist. Continua pendente.
 - **Pontos herdados que ficaram como estavam.** No projeto 1, `preco_max=0` é ignorado na busca, e o resumo de vendas soma pedidos cancelados. Os dois comportamentos já existiam no original.
