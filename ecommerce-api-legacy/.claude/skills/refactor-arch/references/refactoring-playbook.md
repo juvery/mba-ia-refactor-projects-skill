@@ -625,7 +625,7 @@ for item in itens:
 - Use a mesma mensagem e o mesmo status que o original já usava para casos parecidos.
 - Valide formato (e-mail, cor `#RRGGBB`) quando já existe um validador no projeto ou quando o campo tem formato óbvio pelo schema.
 - No JSON ausente ou inválido, use `request.get_json(silent=True)` e responda 400, nunca 415 ou 500.
-- **Id de referência** (`cliente_id`, `evento_id` no corpo): aceite só inteiro positivo, ou texto só de dígitos. **Nunca converta com `int(valor)` ou `Number(valor)` sem checar o tipo:** `int(1.5)` e `int(True)` dão 1, e o registro fica vinculado a outro cliente. Fração, booleano, zero e negativo respondem 400 sem gravar. Inteiro válido que não existe continua 404, e `null` só desfaz o vínculo onde o original permitia.
+- **Id de referência** (`cliente_id`, `evento_id` no corpo): aceite só inteiro positivo, ou texto só de dígitos. **Nunca converta com `int(valor)` ou `Number(valor)` sem checar o tipo:** `int(1.5)` e `int(True)` dão 1, e o registro fica vinculado a outro cliente. Fração, booleano, zero e negativo respondem 400 sem gravar. Acima do maior inteiro do banco (`2**63-1` no SQLite) também é 400, e texto de dígitos longo demais para converter (Python recusa mais de 4.300 dígitos com `ValueError`) responde 400, nunca 500. Inteiro válido que não existe continua 404, e `null` só desfaz o vínculo onde o original permitia.
 
 ---
 

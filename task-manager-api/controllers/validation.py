@@ -73,9 +73,13 @@ def parse_id(value, message):
 
     int(1.5) daria 1 e int(True) daria 1: o vínculo iria para outro registro.
     Acima de SQLITE_INT_MAX, a consulta falharia com OverflowError (500).
+    Texto com mais dígitos que o limite de conversão do Python dá ValueError.
     """
     if isinstance(value, str) and value.isascii() and value.isdigit():
-        value = int(value)
+        try:
+            value = int(value)
+        except ValueError:
+            raise ValidationError(message) from None
     if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= SQLITE_INT_MAX:
         return value
     raise ValidationError(message)

@@ -469,6 +469,16 @@ Entry point:   app.py (python app.py, porta 5000, host 0.0.0.0, debug ligado; py
 - **Fase 2:** o relatório saiu com 20 achados (4 CRITICAL, 3 HIGH, 8 MEDIUM, 5 LOW). São os 19 de `audit-project-3.md` mais um LOW: AP-18 no serviço de notificação, que ignora a falha de envio, mas não é usado. O relatório oficial continua sendo o da execução de 21/12/2026.
 - **Confirmação antes de gravar:** a execução parou em `Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]`. Depois dela, `git status --short` na cópia mostrou só `?? task-manager-api/.claude/`, a skill copiada. Não foi criada a pasta `reports/` nem alterado nenhum arquivo, o que comprova a correção `ee5c41b` numa execução real.
 
+### Terceira revisão
+
+Uma terceira revisão independente conferiu o commit `9ccbd1c`, recomendou a entrega e confirmou os cinco pontos da revalidação. Restou um apontamento de baixa prioridade, corrigido em seguida.
+
+| Apontamento | Onde | Correção |
+|---|---|---|
+| `user_id` ou `category_id` enviado como texto de 4.301 dígitos dava 500. O Python recusa converter texto com mais de 4.300 dígitos e lança `ValueError` antes da checagem de faixa. | projeto 3 | `parse_id` trata a falha de conversão como erro de validação: 400, sem gravar. A regra T11 do playbook passou a citar o caso. |
+
+- **Testes:** criação e atualização com os dois campos, número de 4.301 dígitos no JSON, zeros à esquerda e o filtro de `/tasks/search` respondem 400; o caminho da URL responde 404; `null` continua desfazendo o vínculo, um id válido continua gravando, e as dez tarefas do seed ficam intactas. A baseline do projeto 3 repetiu as 54 respostas da versão anterior, exceto o horário do `/health`.
+
 ## Como Executar
 
 ### Pré-requisitos
