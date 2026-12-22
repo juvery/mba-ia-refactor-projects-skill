@@ -117,8 +117,8 @@ O `SKILL.md` tem 141 linhas e três partes:
 | `anti-patterns-catalog.md` | 287 | Fase 2 | 24 anti-patterns com severidade, sinais de detecção em Python e JavaScript e a transformação que os corrige |
 | `audit-report-template.md` | 88 | Fase 2 | formato do relatório, ordenação, regras de linha e numeração automática em `reports/`, sem sobrescrever relatório anterior |
 | `mvc-guidelines.md` | 156 | Fase 3 | camadas, regra de dependência, estrutura-alvo por stack, configuração, erros e o caso de projeto com camadas parciais |
-| `refactoring-playbook.md` | 843 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
-| `validation.md` | 338 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
+| `refactoring-playbook.md` | 855 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
+| `validation.md` | 359 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
 
 O playbook usa um domínio neutro (eventos, reservas e clientes), diferente dos três projetos. Assim a skill aprende a transformação, e não a solução de um projeto específico. Uma busca no texto da skill confirmou que nenhum nome de tabela, rota ou classe dos projetos aparece na skill.
 
@@ -288,7 +288,7 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
   - a aplicação sobe em `127.0.0.1` com debug desligado.
 - **`code-smells-project`:** cancelar um pedido devolve o estoque, alterar um pedido inexistente responde 404 e excluir um produto já vendido responde 409.
 - **`ecommerce-api-legacy`:** o checkout é uma transação única, e um cartão recusado não grava mais o usuário. O relatório financeiro tem ordem fixa e é montado com uma única consulta.
-- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar. O original respondia 404 para fração e texto, aceitava `true` como o id 1 e gravava 0 para `0` e `false`.
+- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar. O original respondia 404 para fração e texto, aceitava `true` como o id 1 e gravava 0 para `0` e `false`. Depois do ajuste `283eeb7`, texto vazio também responde 400 (o original o gravava no campo), e só `null` desfaz o vínculo. Id acima do maior inteiro do SQLite responde 400 no corpo e nos filtros da busca, e 404 no caminho da URL; no original, os dois casos davam 500.
 
 **Ajuste manual no projeto 2 (`1606ad8`).** A skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também as matrículas e os pagamentos, e pediu confirmação disso. Apagar pagamento altera o histórico financeiro: na baseline, a receita do relatório caiu de 1.991 para 497. A exclusão passou a anonimizar o usuário, limpando nome, e-mail e senha e mantendo matrículas e pagamentos. Com isso, o relatório depois da exclusão voltou a ser idêntico ao do original, com o aluno como "Unknown" e a receita intacta, mas sem dado pessoal retido.
 
@@ -419,6 +419,30 @@ Depois do commit `92322f6`, uma revisão independente leu a skill e, segundo o p
 - **Limite.** As três execuções da skill foram feitas com a versão anterior. A skill corrigida não foi executada de novo nos projetos.
 - **Também apontado:** a falta do bloco `PHASE 1` na execução do projeto 3, já marcada com ✗ no checklist. Continua pendente.
 - **Pontos herdados que ficaram como estavam.** No projeto 1, `preco_max=0` é ignorado na busca, e o resumo de vendas soma pedidos cancelados. Os dois comportamentos já existiam no original.
+
+### Revalidação
+
+Uma segunda revisão independente conferiu o commit `621dbac`. Ela confirmou as correções da tabela acima e apontou mais cinco pontos. Quatro foram corrigidos; a evidência da Fase 1 do projeto 3 continua pendente.
+
+| Apontamento | Onde | Correção | Commit |
+|---|---|---|---|
+| O script só verificava se o processo iniciado continuava vivo. Um processo alheio que ocupasse a porta durante o boot seria usado e encerrado. | skill | Antes da primeira requisição, o script confere pela cadeia de processos pais que quem escuta é o processo iniciado ou um filho dele. No Git Bash, usa o PID do Windows. Se não for, aborta sem usar a porta, e só encerra a árvore do processo que iniciou. | `8c2fb0f` |
+| Id acima de 9.223.372.036.854.775.807 dava 500 por estouro na consulta ao SQLite. | projeto 3 | 400 no corpo e nos filtros da busca, 404 no caminho da URL. O caso do filtro e o do caminho não estavam no parecer e foram achados na conferência. | `283eeb7` |
+| Texto vazio em `user_id` ou `category_id` desfazia o vínculo. | projeto 3 | Responde 400; só `null` desfaz o vínculo. | `283eeb7` |
+| A classe do exemplo T09 usava `#run` e `#get` sem declará-los, e o Node recusava a sintaxe. | skill | Exemplo completo, com `#run`, `#get` e `#all`. | `8c2fb0f` |
+
+- **Testes.**
+  - **Script de rodada**, contra servidores descartáveis em `127.0.0.1`:
+    - rodada normal;
+    - servidor num processo filho, como o reloader do Flask ou o `npm start`: a árvore inteira foi encerrada;
+    - falha de boot, detectada na hora;
+    - outro processo ocupando a porta durante o boot: a rodada abortou sem enviar requisição e sem encerrar esse processo.
+  - **Exemplo T09:** passa no `node --check`. Executado no cenário de rollback, a gravação avulsa persistiu.
+  - **Projeto 3:**
+    - baseline independente com 54 de 54 respostas iguais, desconsiderando os campos gerados pelo relógio;
+    - número e texto fora da faixa respondem 400 nos dois campos e nos filtros, e 404 no caminho;
+    - o maior inteiro válido sem registro responde 404, e `null` continua desfazendo o vínculo.
+- **Ainda pendente:** o bloco `PHASE 1` do projeto 3. A execução dele, numa cópia limpa respondendo `n`, também serve para comprovar que a Fase 2 não grava nada antes do `y`.
 
 ## Como Executar
 
