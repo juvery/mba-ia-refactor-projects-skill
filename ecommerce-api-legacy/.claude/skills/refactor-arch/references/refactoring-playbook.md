@@ -485,7 +485,7 @@ def reservar(self, cliente_id, evento_id, quantidade):
 - O `UPDATE ... WHERE vagas >= ?` com checagem do `rowcount` elimina o "confere e depois age".
 - **Status e mensagem** são os do original (aqui, 400). Um status diferente, como 409, é mudança de comportamento e só entra se corrigir um finding.
 
-**Node (sqlite3 com uma conexão única):** use helpers promisificados (T14) e uma fila **para todo acesso ao banco**, não só para as transações. Na conexão única, o SQLite trata como parte da transação aberta qualquer comando que chegue por ela. Uma leitura avulsa veria dados ainda não confirmados, e uma gravação avulsa (ex.: anonimizar um usuário) seria desfeita pelo `ROLLBACK` de outra requisição, depois de já ter respondido 200. O código que já está dentro da transação usa a conexão direto: se entrasse na fila, esperaria a si mesmo.
+**Node (sqlite3 com uma conexão única):** use helpers promisificados (T14) e uma fila **para todo acesso ao banco**, não só para as transações. Na conexão única, o SQLite trata como parte da transação aberta qualquer comando que chegue por ela. Uma leitura avulsa veria dados ainda não confirmados, e uma gravação avulsa (ex.: anonimizar um cliente) seria desfeita pelo `ROLLBACK` de outra requisição, depois de já ter respondido 200. O código que já está dentro da transação usa a conexão direto: se entrasse na fila, esperaria a si mesmo.
 
 ```javascript
 // src/models/database.js

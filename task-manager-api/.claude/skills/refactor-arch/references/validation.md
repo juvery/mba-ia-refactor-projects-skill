@@ -34,7 +34,7 @@ Crie uma pasta **nova**, fora do projeto, com data e hora no nome, e copie o có
 
 ```bash
 WORK="${TMPDIR:-/tmp}/refactor-arch-$(basename "$PWD")-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$WORK/before" "$WORK/after" "$WORK/backup-dados" "$WORK/backup-codigo"
+mkdir -p "$WORK/before" "$WORK/after" "$WORK/backup-dados" "$WORK/backup-codigo" "$WORK/dados-before" "$WORK/dados-after"
 tar --exclude=node_modules --exclude=.venv --exclude=venv --exclude=__pycache__ \
     --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude=instance \
     -cf - . | tar -xf - -C "$WORK/backup-codigo"
@@ -100,7 +100,7 @@ As duas rodadas partem do mesmo estado inicial, sem destruir dados existentes. S
 
 **Depois, force bancos descartáveis em toda execução**, na mesma linha do comando (seed, rodada "antes" e rodada "depois"):
 
-- SQLite por URL ou caminho: aponte cada variável para um arquivo **novo** em `<WORK>/dados-<rodada>/`, com caminho absoluto no formato do `cygpath -m`. Exemplo: `DATABASE_URL="sqlite:///C:/.../dados-after/app.db"`. Variável definida na linha do comando prevalece sobre o `.env` (o `load_dotenv` e o `dotenv` do Node não sobrescrevem o ambiente).
+- SQLite por URL ou caminho: aponte cada variável para um arquivo **novo** em `<WORK>/dados-<rodada>/` (as pastas são criadas na seção 1), com caminho absoluto. No Windows, use o formato do `cygpath -m`: `DATABASE_URL="sqlite:///C:/.../dados-after/app.db"`. No Linux e no macOS, o caminho absoluto já começa com `/`, e a URL fica com quatro barras: `DATABASE_URL="sqlite:////tmp/.../dados-after/app.db"`. Antes de cada rodada, apague o arquivo da rodada anterior nessa pasta. Variável definida na linha do comando prevalece sobre o `.env` (o `load_dotenv` e o `dotenv` do Node não sobrescrevem o ambiente).
 - Banco em memória disponível por variável: use-o. Exemplo: `DB_PATH=:memory:` no Express.
 - Banco em servidor (PostgreSQL, MySQL, MongoDB) ou caminho que você não consegue redirecionar: **não rode seed, reset nem rodadas**. Pare e informe o usuário, com o motivo. A validação vira só "a aplicação sobe", sem requisições que gravam.
 
@@ -161,10 +161,18 @@ chamar() {  # $1=saída, $2=N, $3=método, $4=caminho, $5=corpo, $6=usar token (
 }
 
 if [ -n "$(listener_pid)" ]; then echo "ABORTADO: a porta $PORTA já está em uso por outro processo"; exit 2; fi
-PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &  # a porta estava livre: quem escutar nela agora é o processo iniciado aqui
-for _ in $(seq 1 60); do [ -n "$(listener_pid)" ] && break; sleep 0.5; done
+PYTHONUNBUFFERED=1 "$@" > "$DIR/server.log" 2>&1 &
+INICIADO=$!   # referência do processo iniciado aqui
+for _ in $(seq 1 60); do
+  [ -n "$(listener_pid)" ] && break
+  kill -0 "$INICIADO" 2>/dev/null || break   # o processo terminou: não adianta esperar
+  sleep 0.5
+done
 SERVIDOR="$(listener_pid)"
 if [ -z "$SERVIDOR" ]; then echo "FALHA NO BOOT"; tail -40 "$DIR/server.log"; exit 3; fi
+if ! kill -0 "$INICIADO" 2>/dev/null; then  # quem escuta não é o processo iniciado: não encerre nada
+  echo "ABORTADO: o processo iniciado terminou, e a porta $PORTA está com o processo $SERVIDOR, que não é dele"; tail -40 "$DIR/server.log"; exit 5
+fi
 if [ "${SO_LOCALHOST:-0}" = "1" ] && listener_addr | grep -qv '^127\.0\.0\.1:'; then
   echo "ABORTADO: o servidor escuta em $(listener_addr | tr '\n' ' ')— em teste local ele deve subir só em 127.0.0.1"
   encerrar "$SERVIDOR"; exit 4
@@ -194,7 +202,7 @@ fi
 ```
 
 - O script **aborta** se a porta já estiver ocupada antes do boot. Assim ele nunca confunde outro servidor com a aplicação, nem encerra um processo do usuário.
-- Ele só encerra o processo que passou a escutar na porta depois do boot que ele próprio fez. Se no fim a porta estiver com outro processo, ele avisa e não encerra nada.
+- Ele guarda a referência do processo que iniciou (`$!`). Se esse processo terminar e outro estiver escutando na porta, a rodada aborta sem encerrar nada. No fim, ele encerra o processo que escuta na porta desde o boot; se a porta estiver com outro processo, avisa e não encerra nada.
 - **Porta:** é a do original. Se estiver ocupada por outro programa, pare e informe o usuário. Não encerre o processo dele.
 
 ## 7. Rodada "antes"
