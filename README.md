@@ -98,3 +98,384 @@ Por que cada um importa:
 6. As duas APIs serão removidas em versões futuras do SQLAlchemy e do Python. Quando isso acontecer, a aplicação quebra numa atualização de dependência.
 7. Imports sem uso são ruído e sugerem dependências que não existem.
 8. O código morto engana quem lê: parece haver notificação por e-mail e validação centralizada, e não há. Três dependências são instaladas sem uso.
+
+## Construção da Skill
+
+A skill está em `.claude/skills/refactor-arch/`, com uma cópia idêntica em cada um dos três projetos. São um `SKILL.md` e seis arquivos de referência, com cerca de 1.900 linhas no total.
+
+### Estrutura do `SKILL.md` e das referências
+
+O `SKILL.md` tem 140 linhas e três partes:
+
+1. **Metadados.** `disable-model-invocation: true` faz a skill rodar só quando chamada com `/refactor-arch`, nunca por iniciativa do modelo. `allowed-tools` libera sem pergunta apenas ferramentas de leitura, que são o que as Fases 1 e 2 usam.
+2. **Regras invioláveis, no topo.** Nenhum arquivo do projeto muda antes do `y`, a não ser o relatório. Todo finding tem arquivo e linha conferidos. O contrato da API é preservado, e toda mudança de comportamento cita o finding que a justifica. O comando de execução original continua funcionando. O código original e os dados locais vão para backup. A aplicação sobe só em `127.0.0.1`. Nenhum processo que a skill não iniciou é encerrado. Nenhuma dependência nova é adicionada. Nenhuma verificação é marcada como feita sem ter sido executada.
+3. **As três fases, em passos numerados**, com uma tabela que diz qual referência ler e em que momento. As referências entram no contexto só quando a fase precisa delas, e não todas de uma vez.
+
+| Referência | Linhas | Lida em | Conteúdo |
+|---|---|---|---|
+| `project-analysis.md` | 142 | Fase 1 | detecção de linguagem, framework, banco, domínio e arquitetura; quais arquivos contar; formato do bloco `PHASE 1` |
+| `anti-patterns-catalog.md` | 287 | Fase 2 | 24 anti-patterns com severidade, sinais de detecção em Python e JavaScript e a transformação que os corrige |
+| `audit-report-template.md` | 83 | Fase 2 | formato do relatório, ordenação, regras de linha e numeração automática em `reports/` |
+| `mvc-guidelines.md` | 156 | Fase 3 | camadas, regra de dependência, estrutura-alvo por stack, configuração, erros e o caso de projeto com camadas parciais |
+| `refactoring-playbook.md` | 824 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
+| `validation.md` | 308 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, script de rodada, comparação, reauditoria e resumo final |
+
+O playbook usa um domínio neutro (eventos, reservas e clientes), diferente dos três projetos. Assim a skill aprende a transformação, e não a solução de um projeto específico. Uma busca no texto da skill confirmou que nenhum nome de tabela, rota ou classe dos projetos aparece na skill.
+
+### Catálogo de anti-patterns
+
+São 24 anti-patterns: 6 CRITICAL, 6 HIGH, 8 MEDIUM e 4 LOW. Cada um tem um ID estável (`AP-01` a `AP-24`), o nome usado no relatório, sinais de detecção conceituais com exemplos nas duas linguagens e a transformação do playbook que o corrige.
+
+| Grupo | Anti-patterns | Por que entrou |
+|---|---|---|
+| Segurança | AP-01 SQL Injection, AP-02 credenciais no código, AP-03 dado sensível exposto, AP-04 senha mal armazenada, AP-05 rota administrativa sem autenticação, AP-10 configuração insegura fixa, AP-11 autorização ausente ou falsa | Foram os problemas mais graves da análise manual. Todos foram confirmados com requisição: login por injeção, hash de senha devolvido pela API, rotas que apagam dados abertas a qualquer um. |
+| Arquitetura (MVC e SOLID) | AP-06 God class, AP-07 regra de negócio na camada errada, AP-08 estado global mutável, AP-12 acoplamento sem injeção de dependência, AP-16 código duplicado | São o alvo da Fase 3: os três projetos misturam HTTP, regra e SQL, mesmo o que já tem pastas de camada. |
+| Integridade de dados | AP-09 operação sem transação, AP-14 entrada sem validação, AP-18 estado inconsistente ou falso sucesso | Corrompem dados sem erro visível: estoque negativo, pedido sem pagamento, exclusão que responde sucesso sem ter apagado nada. |
+| Contrato e erros | AP-15 tratamento de erro espalhado ou engolido, AP-19 formato de resposta inconsistente | Os três respondiam erros em texto, HTML e JSON, conforme a rota. |
+| Desempenho | AP-13 N+1 | Aparece nos relatórios e listagens dos três projetos. |
+| APIs obsoletas | AP-17 | Exigência do desafio. Traz uma tabela de APIs obsoletas por stack (Python 3.12, SQLAlchemy 2, Flask, Node.js e Express), com o equivalente moderno, e também a busca por pacotes marcados como obsoletos no lockfile. |
+| Legibilidade | AP-20 callbacks aninhados, AP-21 `print`/`console.log` como log, AP-22 números mágicos, AP-23 código morto, AP-24 nomes ruins | Problemas de baixo risco, mas presentes em todos os projetos. AP-20 cobre o estilo de callbacks do Node.js. |
+
+A severidade padrão pode subir ou descer um nível, e o relatório precisa justificar a mudança. Por exemplo, a validação ausente de quantidade no projeto 1 subiu para HIGH porque permite fraude.
+
+### Como a skill é agnóstica de tecnologia
+
+- **Sinais conceituais.** O catálogo descreve o conceito ("consulta montada por concatenação", "segredo literal", "log pela saída padrão") e dá exemplos em Python e JavaScript como ilustração. Para outra linguagem, a skill procura a construção equivalente.
+- **Estrutura-alvo derivada da stack.** As guidelines definem as mesmas camadas para qualquer stack, com o nome idiomático de cada uma: `views/` com Blueprints no Flask e `routes/` com `express.Router()` no Express.
+- **Projeto monolítico e projeto com camadas parciais.** No monolítico, as camadas são criadas do zero. No parcial, as pastas que já existem ficam onde estão e só as que faltam são criadas. Foi o que aconteceu no projeto 3, que manteve `models/` e `routes/`.
+- **Validação caixa-preta por HTTP.** A Fase 3 valida pelo comportamento externo: um script em bash com `curl` chama cada rota antes e depois e compara status e corpo. Isso funciona igual para Flask e Express, sem depender de testes que os projetos não têm.
+- **Execução segura em qualquer stack.** O original sobe só em `127.0.0.1` sem que o código dele seja editado: no Flask, pela linha de comando `flask run --host 127.0.0.1`; no Node.js, por um módulo carregado com `node -r` que força o host do `listen`. Se o servidor escutar em outro endereço, a rodada aborta.
+
+### Validação embutida na Fase 3
+
+Antes de editar qualquer arquivo, a skill:
+
+1. copia o código original para uma pasta de trabalho fora do projeto;
+2. monta o inventário de rotas e um plano de requisições com casos de sucesso e de erro;
+3. tira de cena os bancos locais;
+4. roda o plano contra o original, com os avisos de API obsoleta ligados (`python -W default`, `node --trace-deprecation`).
+
+Depois de refatorar, roda o mesmo plano, compara as respostas e exige que toda diferença esteja na lista de mudanças intencionais. Também confere que as rotas administrativas respondem 401 sem token, refaz a auditoria estática e devolve os dados que tirou de cena.
+
+### Desafios encontrados e como foram resolvidos
+
+- **Exemplos que entregavam a resposta.** Os primeiros exemplos do playbook usavam nomes dos próprios projetos. Foram reescritos num domínio neutro, e uma busca confirma que não sobrou nenhum nome dos projetos na skill.
+- **Erros no próprio playbook.** Uma revisão independente da skill achou 16 problemas antes da primeira execução, e uma segunda revisão achou mais um, no script de rodada. Alguns exemplos:
+  - a transformação de injeção de dependência perdia a criação do schema e do seed;
+  - um teste de chave em `sqlite3.Row` olhava os valores, e não as chaves;
+  - as transações no Express dividiam uma única conexão entre requisições simultâneas, o que foi resolvido com uma fila de transações;
+  - a Fase 2 rodava a aplicação para achar avisos de API obsoleta, o que contrariava a regra de não executar nada antes do `y`. Essa conferência passou para a rodada "antes" da Fase 3.
+- **Shell do Windows.** No Claude Code para Windows, variáveis do bash não sobrevivem entre comandos, e o plano de requisições pode vir com fim de linha CRLF ou sem quebra na última linha. Por isso a rodada virou um script único (`rodada.sh`), que trata os dois casos e recebe a pasta de trabalho por parâmetro.
+- **Rede.** Os originais escutam em `0.0.0.0`, e os Flask ainda sobem com o depurador ligado. A regra de subir só em `127.0.0.1` foi escrita primeiro para o Flask. Antes do projeto 2, foi estendida ao Node.js com o módulo `localhost-only.js` (commit `47e9a69`).
+- **Porta ocupada.** Na preparação do projeto 2, a porta 3000 estava ocupada por outro programa. A skill foi escrita para parar e avisar nesse caso, nunca para encerrar o processo de outro programa.
+- **Decisão de produto.** No projeto 2, a skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também matrículas e pagamentos. Ela mesma pediu confirmação disso antes do commit, porque a receita do relatório cai. A decisão foi trocar por anonimização, num commit manual e separado (ver Resultados).
+- **Desvios observados nas execuções.** Na execução do projeto 3, a skill não imprimiu o bloco `PHASE 1` e foi direto ao relatório. Nas três execuções, o boot foi validado só no fim da refatoração, e não depois de cada grupo de transformações, como o `SKILL.md` pede. A validação final passou nos três, mas os desvios ficam registrados no checklist.
+
+## Resultados
+
+A skill foi executada uma vez em cada projeto, em 21/12/2026, com o Claude Code. Cada resultado está num commit próprio:
+
+| Projeto | Commit do resultado |
+|---|---|
+| `code-smells-project` | `6eba9b6` |
+| `ecommerce-api-legacy` | `f412bda`, mais o ajuste manual `1606ad8` |
+| `task-manager-api` | `e309896` |
+
+Nenhum resultado foi editado à mão, com exceção do ajuste `1606ad8`, explicado abaixo.
+
+### Resumo das auditorias
+
+| Projeto | Stack | Arquivos analisados | CRITICAL | HIGH | MEDIUM | LOW | Total | Relatório |
+|---|---|---|---|---|---|---|---|---|
+| `code-smells-project` | Python + Flask 3.1.1 | 4 (~780 linhas) | 8 | 7 | 6 | 4 | 25 | [`audit-project-1.md`](reports/audit-project-1.md) |
+| `ecommerce-api-legacy` | Node.js + Express 4.22.1 | 3 (~180 linhas) | 5 | 6 | 7 | 4 | 22 | [`audit-project-2.md`](reports/audit-project-2.md) |
+| `task-manager-api` | Python + Flask 3.0.0 | 15 (~1.158 linhas) | 4 | 3 | 8 | 4 | 19 | [`audit-project-3.md`](reports/audit-project-3.md) |
+
+Os 24 itens da Análise Manual aparecem nos três relatórios, 8 por projeto. As referências de arquivo e linha foram conferidas no código original. As 254 do projeto 1 e as 228 do projeto 3 foram checadas por script, que confirmou que cada linha citada existe no arquivo. As do projeto 2 foram lidas uma a uma contra o código.
+
+APIs obsoletas encontradas:
+
+- **projeto 1:** nenhuma, nem na leitura do código nem na execução com avisos ligados;
+- **projeto 2:** 9 pacotes transitivos marcados como obsoletos no `package-lock.json`, todos trazidos pelo `sqlite3`;
+- **projeto 3:** `datetime.utcnow()` e `Query.get()`, confirmados também pelos avisos em execução.
+
+### Estrutura antes e depois
+
+**`code-smells-project`**: monolítico, virou camadas em `src/`.
+
+```
+Antes                     Depois
+app.py                    app.py                  ponto de entrada fino
+controllers.py            .env.example
+models.py                 src/
+database.py               ├── app.py              create_app(): composition root
+                          ├── errors.py, security.py
+                          ├── config/             settings.py, constants.py
+                          ├── models/             database, produto, usuario, pedido, sistema
+                          ├── controllers/        produto, usuario, pedido, relatorio, sistema, validation
+                          ├── views/              Blueprints: produto, usuario, pedido, relatorio, sistema
+                          ├── middlewares/        admin_auth.py, error_handler.py
+                          └── services/           notificacao_service.py
+```
+
+**`ecommerce-api-legacy`**: a God class `AppManager` virou camadas em `src/`.
+
+```
+Antes                     Depois
+src/app.js                src/app.js              ponto de entrada: compõe e chama o listen
+src/AppManager.js         src/container.js        composition root
+src/utils.js              src/errors.js
+                          src/config/             index.js, logger.js
+                          src/models/             database, user, course, enrollment, payment, auditLog, password, paymentStatus
+                          src/controllers/        checkout, checkout.validation, report, user
+                          src/routes/             checkout, report, user (express.Router)
+                          src/middlewares/        adminAuth, asyncHandler, errorHandler
+                          src/services/           paymentGateway (simulado, como no original)
+```
+
+**`task-manager-api`**: as camadas parciais foram mantidas, e as que faltavam foram criadas ao lado delas.
+
+```
+Antes                     Depois
+app.py                    app.py                  entrada e create_app()
+database.py               database.py             sessão, commit com rollback
+seed.py                   seed.py                 transação única
+models/                   models/                 task, user, category (regras de domínio e consultas)
+routes/                   routes/                 task, user, category, report (só HTTP)
+services/                 controllers/            task, user, category, report, validation, metrics
+utils/                    config/                 settings.py, constants.py
+                          middlewares/            error_handler.py, admin_auth.py
+                          errors.py, .env.example
+```
+
+`services/` e `utils/` foram removidos: nada do que tinham era chamado pela aplicação.
+
+### Validação
+
+Duas validações independentes, com números diferentes porque usam planos diferentes:
+
+| Projeto | Rodada da própria skill (antes × depois) | 401 sem token | Baseline independente (antes × depois) |
+|---|---|---|---|
+| `code-smells-project` | 76 de 76 chamadas iguais ou com mudança intencional | 8 de 8 | 42 de 47 respostas idênticas; as 5 diferentes são intencionais |
+| `ecommerce-api-legacy` | 18 de 18 | 5 de 5 | 10 de 10 com o mesmo status; os corpos que mudaram são intencionais |
+| `task-manager-api` | 97 de 97 | 7 de 7 | 48 de 54 idênticas, desconsiderando datas; as 6 diferentes são intencionais |
+
+- **Rodada da skill.** É o plano que a skill monta na Fase 3.
+- **Baseline independente.** É uma sequência fixa de requisições, gravada contra o código original antes de a skill existir e repetida contra o refatorado, sempre em `127.0.0.1`.
+
+Além das baselines, foram feitas sondas contra o código refatorado:
+
+- **Projeto 1:** a injeção no login responde 401, a quantidade negativa responde 400 sem mexer no estoque, e o pedido inexistente responde 404.
+- **Projeto 2:**
+  - cartão ou senha enviados como número respondem 400; no original, derrubavam o processo;
+  - 10 checkouts simultâneos com o mesmo e-mail criam um único usuário;
+  - uma falha no meio do checkout desfaz a transação inteira.
+- **Projeto 3:**
+  - um anônimo não cria administrador, não promove conta e não troca a senha de ninguém (401);
+  - uma senha antiga em MD5 entra e é regravada com hash forte no login.
+
+Depois da refatoração, a execução com avisos ligados não mostrou nenhum aviso de API obsoleta nos três projetos.
+
+### Mudanças de comportamento
+
+Toda diferença de resposta está ligada a um finding e foi listada pela skill em "Behavior changes". As principais:
+
+- **Nos três projetos:**
+  - rotas administrativas exigem `Authorization: Bearer <ADMIN_TOKEN>` e respondem 401 sem ele;
+  - senhas e segredos saíram das respostas e dos logs;
+  - entradas inválidas respondem 400, e não 500;
+  - todos os erros saem em JSON;
+  - a aplicação sobe em `127.0.0.1` com debug desligado.
+- **`code-smells-project`:** cancelar um pedido devolve o estoque, alterar um pedido inexistente responde 404 e excluir um produto já vendido responde 409.
+- **`ecommerce-api-legacy`:** o checkout é uma transação única, e um cartão recusado não grava mais o usuário. O relatório financeiro tem ordem fixa e é montado com uma única consulta.
+- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido.
+
+**Ajuste manual no projeto 2 (`1606ad8`).** A skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também as matrículas e os pagamentos, e pediu confirmação disso. Apagar pagamento altera o histórico financeiro: na baseline, a receita do relatório caiu de 1.991 para 497. A exclusão passou a anonimizar o usuário, limpando nome, e-mail e senha e mantendo matrículas e pagamentos. Com isso, o relatório depois da exclusão voltou a ser idêntico ao do original, com o aluno como "Unknown" e a receita intacta, mas sem dado pessoal retido.
+
+### Checklist de validação
+
+| Item | `code-smells-project` | `ecommerce-api-legacy` | `task-manager-api` |
+|---|---|---|---|
+| **Fase 1** | | | |
+| Linguagem detectada corretamente | ✓ Python | ✓ JavaScript (Node.js) | ✓ Python (cabeçalho do relatório) |
+| Framework detectado corretamente | ✓ Flask 3.1.1 | ✓ Express 4.22.1 | ✓ Flask 3.0.0 (cabeçalho do relatório) |
+| Domínio da aplicação descrito corretamente | ✓ e-commerce | ✓ LMS com checkout | ✗ o bloco `PHASE 1` não foi impresso nesta execução |
+| Número de arquivos analisados condiz com a realidade | ✓ 4 | ✓ 3 | ✓ 15 |
+| **Fase 2** | | | |
+| Relatório segue o template | ✓ | ✓ | ✓ |
+| Cada finding tem arquivo e linhas exatos | ✓ | ✓ | ✓ |
+| Findings ordenados por severidade | ✓ | ✓ | ✓ |
+| Mínimo de 5 findings | ✓ 25 | ✓ 22 | ✓ 19 |
+| Detecção de APIs obsoletas | ✓ nenhuma encontrada | ✓ lockfile | ✓ `utcnow`, `Query.get` |
+| Pausa e pede confirmação antes da Fase 3 | ✓ | ✓ | ✓ |
+| **Fase 3** | | | |
+| Estrutura de diretórios segue MVC | ✓ | ✓ | ✓ |
+| Configuração extraída para módulo de config | ✓ | ✓ | ✓ |
+| Models abstraem os dados | ✓ | ✓ | ✓ |
+| Views/Routes separadas | ✓ `views/` | ✓ `routes/` | ✓ `routes/` |
+| Controllers concentram o fluxo | ✓ | ✓ | ✓ |
+| Error handling centralizado | ✓ | ✓ | ✓ |
+| Entry point claro | ✓ `app.py` | ✓ `src/app.js` | ✓ `app.py` |
+| Aplicação inicia sem erros | ✓ | ✓ | ✓ |
+| Endpoints originais respondem corretamente | ✓ | ✓ | ✓ |
+
+### Aplicações rodando depois da refatoração
+
+Trechos dos logs da subida de cada projeto com o comando de execução, seguida de algumas requisições. Linhas repetitivas foram omitidas, como os avisos do servidor de desenvolvimento.
+
+Nenhuma variável de host foi definida: o `127.0.0.1` é o padrão do código refatorado. Nos projetos 1 e 3, o banco foi apontado para uma pasta fora do repositório (`DATABASE_PATH` e `DATABASE_URL`). Os logs do Flask usam o horário local (UTC−3), e o do Node.js usa UTC.
+
+**`code-smells-project`**: `ADMIN_TOKEN=... python app.py`
+
+```
+2026-12-21 21:44:35,497 WARNING src.config.settings SECRET_KEY não definida; usando chave aleatória desta execução
+ * Serving Flask app 'src.app'
+ * Debug mode: off
+ * Running on http://127.0.0.1:5000
+2026-12-21 21:44:36,092 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:44:36] "GET / HTTP/1.1" 200 -
+2026-12-21 21:44:36,150 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:44:36] "GET /produtos HTTP/1.1" 200 -
+2026-12-21 21:44:36,216 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:44:36] "GET /relatorios/vendas HTTP/1.1" 401 -
+2026-12-21 21:44:36,278 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:44:36] "GET /relatorios/vendas HTTP/1.1" 200 -
+```
+
+O mesmo `GET /relatorios/vendas` respondeu 401 sem o token e 200 com ele.
+
+**`ecommerce-api-legacy`**: `ADMIN_TOKEN=... PORT=3001 npm start`
+
+A porta 3001 foi usada porque a 3000 estava ocupada por outro programa na máquina.
+
+```
+> desafio-arquitetura-ia-boilerplate@1.0.0 start
+> node src/app.js
+
+{"ts":"2026-12-22T00:47:32.085Z","level":"info","msg":"server.started","host":"127.0.0.1","port":3001}
+{"ts":"2026-12-22T00:47:33.782Z","level":"info","msg":"payment.authorized","cardLast4":"1111","status":"PAID"}
+```
+
+As respostas foram:
+
+- `POST /api/checkout`: `{"msg":"Sucesso","enrollment_id":2}`;
+- `GET /api/admin/financial-report` sem token: 401;
+- o mesmo relatório com token: `[{"course":"Clean Architecture","revenue":1994,...},{"course":"Docker","revenue":0,"students":[]}]`.
+
+**`task-manager-api`**: `python seed.py` e depois `ADMIN_TOKEN=... python app.py`
+
+```
+Seed concluído com sucesso!
+  3 usuários
+  4 categorias
+  10 tasks
+
+ * Serving Flask app 'app'
+ * Debug mode: off
+ * Running on http://127.0.0.1:5000
+2026-12-21 21:47:47,175 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:47:47] "GET / HTTP/1.1" 200 -
+2026-12-21 21:47:47,256 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:47:47] "GET /tasks HTTP/1.1" 200 -
+2026-12-21 21:47:47,314 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:47:47] "GET /reports/summary HTTP/1.1" 200 -
+2026-12-21 21:47:47,375 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:47:47] "DELETE /users/3 HTTP/1.1" 401 -
+2026-12-21 21:47:47,454 INFO controllers.user_controller Usuário deletado: id=3
+2026-12-21 21:47:47,454 INFO werkzeug 127.0.0.1 - - [21/Dec/2026 21:47:47] "DELETE /users/3 HTTP/1.1" 200 -
+```
+
+### Comportamento da skill em stacks diferentes
+
+- **Flask monolítico (projeto 1).** A skill criou as camadas do zero em `src/`, com Blueprints em `views/`, e manteve `app.py` como ponto de entrada. Com SQL manual sobre `sqlite3`, ela trocou a conexão global por uma conexão por requisição e protegeu a baixa de estoque com transação e `UPDATE` condicional.
+- **Express com callbacks (projeto 2).** A estrutura foi a do Express: `routes/` com `express.Router()` e um `container.js` como composition root. A skill encapsulou o `sqlite3` em Promises, reescreveu os fluxos com `async/await` e criou uma fila de transações, porque o banco em memória tem uma única conexão. Nas APIs obsoletas, olhou o lockfile, já que o código não usava nenhuma.
+- **Flask com camadas parciais (projeto 3).** A skill não moveu nada para `src/`: manteve `models/` e `routes/`, criou `controllers/`, `config/` e `middlewares/` ao lado delas e usou os métodos que já existiam e nunca eram chamados, como `is_overdue()`. Com SQLAlchemy, aplicou `joinedload` e `GROUP BY` e trocou as APIs obsoletas do SQLAlchemy 2.
+- **O que se manteve igual nas três stacks:**
+  - a mesma escala de severidade e o mesmo formato de relatório;
+  - o mesmo critério para mudar comportamento: só quando corrige um finding;
+  - a mesma validação por HTTP;
+  - autenticação completa ficou como pendência nos três, por ser decisão de produto.
+
+### Pendências registradas pela skill
+
+| Projeto | Pendências |
+|---|---|
+| `code-smells-project` | falta autenticação por usuário; `/admin/query` ainda executa SQL livre para quem tem o token, e removê-la é decisão de produto; as notificações continuam simuladas |
+| `ecommerce-api-legacy` | o checkout com e-mail já cadastrado não confere a senha; os 9 pacotes obsoletos continuam, porque atualizar o `sqlite3` é troca de versão major |
+| `task-manager-api` | o login ainda devolve um token que nenhuma rota confere; importar `app.py` ainda cria as tabelas |
+| Todos | os segredos antigos continuam no histórico do git e precisam ser trocados |
+
+## Como Executar
+
+### Pré-requisitos
+
+- Claude Code, a CLI da Anthropic, instalado e autenticado. Usado nas execuções: Claude Code no Windows 11.
+- Python, para os projetos Flask. Testado com Python 3.12.
+- Node.js, para o projeto Express. Testado com Node.js 24.14.0. O `--env-file` exige Node.js 20.6 ou mais recente.
+- `git`, `bash` e `curl`. A validação da Fase 3 roda um script em bash; no Windows, o Git Bash que vem com o Git for Windows serve.
+- Portas livres: 5000 para os projetos Flask e 3000 para o Express. Se a porta estiver ocupada, a skill para e avisa.
+
+### Executar a skill
+
+A skill já está em `.claude/skills/refactor-arch/` dentro de cada projeto. Para refazer a execução sobre o código original, use um clone novo do [repositório base](https://github.com/devfullcycle/mba-ia-refactor-projects-skill) e copie para dentro dele a pasta `.claude/` de cada projeto deste repositório. Neste repositório, os projetos já estão refatorados.
+
+Em cada projeto, abra o Claude Code na pasta dele e chame a skill:
+
+```bash
+cd code-smells-project      # ou ecommerce-api-legacy, ou task-manager-api
+claude "/refactor-arch"
+```
+
+1. A skill imprime a análise (Fase 1) e o relatório de auditoria (Fase 2), grava o relatório em `reports/audit-project-N.md` e pergunta `Proceed with refactoring (Phase 3)? [y/n]`.
+2. Responda `y` para refatorar. Qualquer outra resposta encerra sem alterar o projeto.
+3. No fim, a skill imprime o bloco `PHASE 3: REFACTORING COMPLETE`, com a nova estrutura, as mudanças de comportamento, a validação e as pendências. Ela não faz commit.
+
+### Rodar os projetos refatorados
+
+Todos sobem em `127.0.0.1` por padrão. As variáveis de cada projeto estão no `.env.example` dele. Para usar as rotas administrativas, defina `ADMIN_TOKEN` e envie `Authorization: Bearer <token>`.
+
+**`code-smells-project`** (porta 5000). O `.env` não é carregado automaticamente: defina as variáveis no ambiente.
+
+```bash
+cd code-smells-project
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+ADMIN_TOKEN=troque-este-token python app.py
+```
+
+**`ecommerce-api-legacy`** (porta 3000, banco em memória com seed no boot).
+
+```bash
+cd ecommerce-api-legacy
+npm install
+ADMIN_TOKEN=troque-este-token npm start
+# ou, com um arquivo .env: node --env-file=.env src/app.js
+```
+
+**`task-manager-api`** (porta 5000). Aqui o `.env` é carregado automaticamente.
+
+```bash
+cd task-manager-api
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python seed.py                                       # apaga os dados atuais e grava os de exemplo
+ADMIN_TOKEN=troque-este-token python app.py
+```
+
+No PowerShell, defina a variável antes do comando: `$env:ADMIN_TOKEN = "troque-este-token"; python app.py`.
+
+### Validar a refatoração
+
+1. **A aplicação sobe.** O log mostra `Running on http://127.0.0.1:5000` nos projetos Flask e `"msg":"server.started","host":"127.0.0.1"` no Express, sem erro.
+2. **Os endpoints originais respondem.** Exemplos:
+
+   ```bash
+   curl -i http://127.0.0.1:5000/produtos                                # projeto 1: 200
+   curl -i -X POST http://127.0.0.1:3000/api/checkout \
+        -H "Content-Type: application/json" \
+        -d '{"usr":"Ana","eml":"ana@exemplo.com","pwd":"s3nha","c_id":1,"card":"4111111111111111"}'  # projeto 2: 200
+   curl -i http://127.0.0.1:5000/tasks                                   # projeto 3: 200
+   ```
+
+   O arquivo `ecommerce-api-legacy/api.http` traz as demais chamadas do projeto 2.
+3. **As rotas administrativas exigem o token.** Sem o cabeçalho, a resposta é 401; com ele, é a resposta normal:
+
+   ```bash
+   curl -i http://127.0.0.1:5000/relatorios/vendas                                            # projeto 1: 401
+   curl -i -H "Authorization: Bearer troque-este-token" http://127.0.0.1:5000/relatorios/vendas  # projeto 1: 200
+   ```
+
+4. **A comparação completa** está no bloco final da Fase 3, que a skill imprime ao terminar. Ele traz a tabela de cada chamada antes e depois e a justificativa de cada diferença.
+5. **Os relatórios** de auditoria ficam em `reports/`. A pendência de cada projeto está listada em Resultados.
