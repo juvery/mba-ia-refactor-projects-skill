@@ -288,7 +288,7 @@ ADMIN_TOKEN=refactor-arch-validation HOST=127.0.0.1 SO_LOCALHOST=1 \
 - O script repete o plano, envia o token nas linhas `ADMIN=sim` e, no fim, chama essas rotas **sem** o token. O resultado vai para `results-noauth.tsv`, e o esperado é 401.
 - Leia o `after/server.log` e confirme que não há exceção nem traceback.
 - Antes da rodada, refaça os passos 4 e 5 da seção 5: apague os dados da rodada anterior e rode a preparação.
-- Antes da rodada, faça o teste de boot do passo 4 da Fase 3 (`SKILL.md`), num comando separado. Se ele falhar, corrija antes de rodar.
+- Antes da rodada, faça o teste de boot do passo 4 da Fase 3 (`SKILL.md`), numa chamada de ferramenta só dele, sem a rodada no mesmo comando. Se ele falhar, corrija antes de rodar.
 
 ## 9. Comparação
 

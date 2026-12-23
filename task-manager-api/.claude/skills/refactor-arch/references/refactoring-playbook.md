@@ -34,7 +34,7 @@ Os exemplos usam um domínio neutro, de **reservas de eventos** (`eventos`, `res
 5. T07, T10, T11 e T13: regra de negócio, desempenho e validação.
 6. T14, T15 e T16: acabamento.
 
-**Teste de boot**, obrigatório, depois de escrever todo o código e **antes** da rodada "depois", num comando separado e com as variáveis do banco descartável de `validation.md` na mesma linha:
+**Teste de boot**, obrigatório, depois de escrever todo o código e **antes** da rodada "depois", numa chamada de ferramenta só dele, com as variáveis do banco descartável de `validation.md` na mesma linha. Não encadeie a rodada no mesmo comando (`&&`, `|| exit`): veja o resultado do boot e só então, na chamada seguinte, rode a rodada "depois".
 - **Flask:** importe o módulo de entrada com o interpretador do projeto, por exemplo `<python do projeto> -c "import app"`. O `app.run` precisa estar sob `if __name__ == "__main__"`, para o import não abrir a porta;
 - **Express:** carregue o composition root e crie a aplicação sem chamar `listen`, por exemplo `node -e "Promise.resolve(require('./src/<composition root>').createApp()).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); })"`, com o nome da função que o projeto usa.
 
