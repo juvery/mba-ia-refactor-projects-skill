@@ -2,10 +2,12 @@ import hashlib
 import hmac
 import re
 
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config.constants import DEFAULT_ROLE
 from database import PersistenceMixin, commit, db, utcnow
+from errors import ConflictError
 
 # Formato gravado por versões anteriores: MD5 em hexadecimal, sem salt.
 LEGACY_MD5_HASH = re.compile(r'[0-9a-f]{32}')
@@ -32,6 +34,19 @@ class User(PersistenceMixin, db.Model):
             'active': self.active,
             'created_at': str(self.created_at),
         }
+
+    def save(self):
+        """Grava; a violação da unicidade do e-mail vira 409.
+
+        A consulta prévia do controller resolve o caso comum, mas duas requisições
+        simultâneas podem passar por ela e parar na restrição UNIQUE do banco.
+        """
+        try:
+            super().save()
+        except IntegrityError as error:
+            if 'users.email' in str(error.orig):
+                raise ConflictError('Email já cadastrado') from None
+            raise
 
     def set_password(self, plain_password):
         self.password = generate_password_hash(plain_password)

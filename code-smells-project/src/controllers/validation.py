@@ -22,6 +22,10 @@ def como_objeto(dados):
 def exigir_texto(valor, rotulo):
     if not isinstance(valor, str):
         raise ValidationError(f"{rotulo} deve ser texto")
+    try:
+        valor.encode("utf-8")  # surrogate isolado (\ud800) não pode ser gravado nem passar pelo hash
+    except UnicodeEncodeError:
+        raise ValidationError(f"{rotulo} inválido") from None
     return valor
 
 

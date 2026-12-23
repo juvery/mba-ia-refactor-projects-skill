@@ -13,6 +13,15 @@ COLOR_PATTERN = re.compile(r'#[0-9a-fA-F]{6}')
 DATE_FORMAT = '%Y-%m-%d'
 
 
+def require_utf8(value, message):
+    """Recusa texto que não pode ser gravado em UTF-8, como um surrogate isolado (\\ud800)."""
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        raise ValidationError(message) from None
+    return value
+
+
 def require_body(data, allow_empty=False):
     if not isinstance(data, dict) or (not data and not allow_empty):
         raise ValidationError('Dados inválidos')
@@ -26,13 +35,13 @@ def validate_title(value):
         raise ValidationError('Título muito curto')
     if len(value) > MAX_TITLE_LENGTH:
         raise ValidationError('Título muito longo')
-    return value
+    return require_utf8(value, 'Título inválido')
 
 
 def validate_description(value):
     if value is not None and not isinstance(value, str):
         raise ValidationError('Descrição inválida')
-    return value
+    return value if value is None else require_utf8(value, 'Descrição inválida')
 
 
 def validate_status(value):
@@ -62,9 +71,9 @@ def parse_tags(value):
     if not value:
         return None
     if isinstance(value, str):
-        return value
+        return require_utf8(value, 'Tags inválidas')
     if isinstance(value, list) and all(isinstance(tag, str) for tag in value):
-        return ','.join(value)
+        return require_utf8(','.join(value), 'Tags inválidas')
     raise ValidationError('Tags inválidas')
 
 
@@ -101,11 +110,11 @@ def parse_int_filter(value, message):
 def validate_name(value):
     if not value or not isinstance(value, str):
         raise ValidationError('Nome é obrigatório')
-    return value
+    return require_utf8(value, 'Nome inválido')
 
 
 def validate_email(value):
-    if not isinstance(value, str) or not EMAIL_PATTERN.match(value):
+    if not isinstance(value, str) or not EMAIL_PATTERN.fullmatch(value):
         raise ValidationError('Email inválido')
     return value
 
@@ -113,7 +122,7 @@ def validate_email(value):
 def validate_password(value):
     if not isinstance(value, str) or len(value) < MIN_PASSWORD_LENGTH:
         raise ValidationError(f'Senha deve ter no mínimo {MIN_PASSWORD_LENGTH} caracteres')
-    return value
+    return require_utf8(value, 'Senha inválida')
 
 
 def validate_role(value):

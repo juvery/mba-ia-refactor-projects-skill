@@ -129,6 +129,8 @@ def login(data):
     email, password = data.get('email'), data.get('password')
     if not (email and password and isinstance(email, str) and isinstance(password, str)):
         raise ValidationError('Email e senha são obrigatórios')
+    validation.require_utf8(email, 'Email inválido')
+    validation.require_utf8(password, 'Senha inválida')
 
     user = User.find_by_email(email)
     if not user or not user.check_password(password):
