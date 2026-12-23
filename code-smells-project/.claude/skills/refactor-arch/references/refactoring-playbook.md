@@ -34,7 +34,11 @@ Os exemplos usam um domínio neutro, de **reservas de eventos** (`eventos`, `res
 5. T07, T10, T11 e T13: regra de negócio, desempenho e validação.
 6. T14, T15 e T16: acabamento.
 
-Valide o boot depois de cada grupo, e não só no fim.
+**Teste de boot**, obrigatório, depois de escrever todo o código e **antes** da rodada "depois", num comando separado e com as variáveis do banco descartável de `validation.md` na mesma linha:
+- **Flask:** importe o módulo de entrada com o interpretador do projeto, por exemplo `<python do projeto> -c "import app"`. O `app.run` precisa estar sob `if __name__ == "__main__"`, para o import não abrir a porta;
+- **Express:** carregue o composition root e crie a aplicação sem chamar `listen`, por exemplo `node -e "Promise.resolve(require('./src/<composition root>').createApp()).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); })"`, com o nome da função que o projeto usa.
+
+Se o boot falhar, corrija e repita antes de seguir. Não há validação de boot entre os grupos de transformações: esta é a que vale.
 
 ---
 
@@ -281,17 +285,36 @@ module.exports = (adminToken) => (req, res, next) => {
 // router.get('/api/admin/relatorio-receita', adminAuth(config.adminToken), handler)
 ```
 
-**Escalada de privilégio:** o papel privilegiado só pode ser definido com token de administrador. Isso vale no cadastro **e** na alteração.
+**Escalada de privilégio e tomada de conta:** enquanto o projeto não tiver login real, só o token de administrador permite:
+
+- definir um papel privilegiado, no cadastro **e** na alteração;
+- alterar a senha de uma conta existente: quem troca a senha de outra pessoa entra na conta dela;
+- alterar a situação (ativa/inativa) de uma conta existente.
+
+O cadastro público continua aceitando a senha da própria conta nova. A alteração anônima de nome e e-mail de outra conta fica como pendência declarada do AP-11.
 
 ```python
-# Antes: papel = dados.get("papel", "comum")  -> qualquer um vira admin, no POST ou no PUT
-# Depois (controller), chamado pelo POST e pelo PUT
-def checar_papel(dados, chamada_admin: bool, padrao="comum"):
+# Antes: o PUT grava papel, senha e situação vindos do corpo
+#   -> qualquer um vira admin, troca a senha de outro cliente ou desativa a conta dele
+# Depois (controller)
+def checar_papel_no_cadastro(dados, chamada_admin: bool, padrao="comum"):
     papel = dados.get("papel", padrao)
     if papel != padrao and not chamada_admin:
         raise UnauthorizedError("Somente administradores podem atribuir esse papel")
     return papel
-# na View: controller.criar(dados, chamada_admin=token_admin_valido())
+
+def checar_alteracao_protegida(cliente, dados, chamada_admin: bool):
+    muda_dado_protegido = (
+        "senha" in dados
+        or dados.get("papel", cliente.papel) != cliente.papel
+        or dados.get("ativo", cliente.ativo) != cliente.ativo
+    )
+    if muda_dado_protegido and not chamada_admin:
+        raise UnauthorizedError("Somente administradores podem alterar senha, papel ou situação")
+
+# na View
+#   POST /clientes     -> controller.criar(dados, chamada_admin=token_admin_valido())
+#   PUT /clientes/<id> -> controller.atualizar(cliente_id, dados, chamada_admin=token_admin_valido())
 ```
 
 **Formato do 401:** use o formato de erro que o projeto já usa (T12).
@@ -626,6 +649,7 @@ for item in itens:
 - Valide formato (e-mail, cor `#RRGGBB`) quando já existe um validador no projeto ou quando o campo tem formato óbvio pelo schema.
 - No JSON ausente ou inválido, use `request.get_json(silent=True)` e responda 400, nunca 415 ou 500.
 - **Id de referência** (`cliente_id`, `evento_id` no corpo): aceite só inteiro positivo, ou texto só de dígitos. **Nunca converta com `int(valor)` ou `Number(valor)` sem checar o tipo:** `int(1.5)` e `int(True)` dão 1, e o registro fica vinculado a outro cliente. Fração, booleano, zero e negativo respondem 400 sem gravar. Acima do maior inteiro do banco (`2**63-1` no SQLite) também é 400, e texto de dígitos longo demais para converter (Python recusa mais de 4.300 dígitos com `ValueError`) responde 400, nunca 500. Inteiro válido que não existe continua 404, e `null` só desfaz o vínculo onde o original permitia.
+- **Texto que não cabe em UTF-8:** o JSON aceita um surrogate isolado (`"a\ud800b"`), que estoura na gravação ou no hash da senha com 500. Recuse-o com 400 em todo validador de texto e no login. Em Python, `valor.encode("utf-8")` lança `UnicodeEncodeError`; em Node, use `!texto.isWellFormed()`. Acentos e emojis continuam válidos.
 
 ---
 
@@ -708,6 +732,7 @@ module.exports = (logger) => (err, req, res, next) => {
 
 - A chave e os campos do corpo de erro seguem a convenção majoritária do projeto (`erro` ou `error`, mais campos fixos como `sucesso: false`).
 - Se o original respondia texto puro ou HTML em alguns erros, a troca para JSON é uma mudança de comportamento: liste-a.
+- **Unicidade:** consultar antes de gravar não basta, porque duas requisições podem passar pela consulta ao mesmo tempo. Se a coluna tem restrição de unicidade, converta a violação do banco em `ConflictError` (409), na camada de model (`sqlalchemy.exc.IntegrityError` da coluna, ou `SQLITE_CONSTRAINT_UNIQUE` no `sqlite3` do Node). Outras falhas de integridade continuam 500. Se a coluna não tem a restrição, faça a consulta e a gravação na mesma transação com reserva de escrita.
 
 ---
 

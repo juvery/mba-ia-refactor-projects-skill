@@ -150,8 +150,9 @@ Os sinais descrevem **conceitos**: valem para qualquer stack. Os exemplos em Pyt
 - **Sinais:**
   - O token devolvido é uma string previsível (`'token-' + id`, valor fixo, base64 do id) e nenhuma rota o verifica.
   - O cadastro **ou a alteração** de usuário aceita `role`/`tipo` = `admin` vindo do corpo, sem exigir um administrador.
+  - A alteração de usuário aceita senha ou situação da conta (ativa/inativa) sem verificar quem chama.
   - O login devolve dados e nenhuma rota exige sessão.
-- **Atenção:** implementar um sistema completo de autenticação é decisão de produto. Na Fase 3, corrija o que é escalada de privilégio (T05) e registre o resto como pendência.
+- **Atenção:** implementar um sistema completo de autenticação é decisão de produto. Na Fase 3, corrija o que é escalada de privilégio (T05) e registre o resto como pendência. Trocar a senha ou a situação da conta de outra pessoa é tomada de conta, ou seja, escalada de privilégio: corrija com a T05, não deixe como pendência.
 
 ### AP-12 Tight Coupling Without Dependency Injection
 

@@ -74,6 +74,7 @@ N	MÉTODO	CAMINHO	CORPO_JSON_OU_-	ADMIN
   5. exclusões;
   6. por último, rotas destrutivas globais (reset).
 - **Rotas administrativas** (as do AP-05): use `ADMIN` = `sim`. Na rodada "depois", elas recebem o token e, em seguida, são chamadas sem ele.
+- **Alterações protegidas pela T05** (papel, senha ou situação de uma conta existente): também `ADMIN` = `sim`, uma linha para cada campo. Sem o token, a rodada "depois" espera 401.
 - **Findings de validação:** inclua a chamada que dispara cada um (por exemplo, um valor negativo). Ela deve mudar de comportamento, e a mudança vai para a lista do resumo.
 - **Banco remoto** (URL de servidor, não arquivo local): não ponha no plano chamadas que alteram ou apagam dados. Valide o boot e as leituras, e registre a limitação no resumo.
 
@@ -284,6 +285,7 @@ ADMIN_TOKEN=refactor-arch-validation HOST=127.0.0.1 SO_LOCALHOST=1 \
 - O script repete o plano, envia o token nas linhas `ADMIN=sim` e, no fim, chama essas rotas **sem** o token. O resultado vai para `results-noauth.tsv`, e o esperado é 401.
 - Leia o `after/server.log` e confirme que não há exceção nem traceback.
 - Antes da rodada, refaça os passos 4 e 5 da seção 5: apague os dados da rodada anterior e rode a preparação.
+- Antes da rodada, faça o teste de boot do passo 4 da Fase 3 (`SKILL.md`), num comando separado. Se ele falhar, corrija antes de rodar.
 
 ## 9. Comparação
 

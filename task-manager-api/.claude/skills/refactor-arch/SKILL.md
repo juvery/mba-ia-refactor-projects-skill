@@ -67,9 +67,9 @@ Leia cada um **no momento indicado**. Não carregue todos de uma vez.
    - domínio;
    - arquitetura atual;
    - ponto de entrada, comando e porta.
-5. Imprima o bloco `PHASE 1: PROJECT ANALYSIS` no formato da referência e a lista dos arquivos contados.
+5. Imprima o bloco `PHASE 1: PROJECT ANALYSIS` no formato da referência e a lista dos arquivos contados, **como texto da sua resposta**, e não só dentro de uma chamada de ferramenta.
 
-Siga direto para a Fase 2.
+**Só abra `anti-patterns-catalog.md` depois de o bloco estar impresso.** Não peça confirmação entre as Fases 1 e 2: a única pausa é a do fim da Fase 2.
 
 ## Fase 2: auditoria
 
@@ -88,7 +88,7 @@ Siga direto para a Fase 2.
    - ordenado de CRITICAL a LOW;
    - com a seção `Deprecated APIs`;
    - com os totais conferidos.
-5. Imprima o relatório completo no terminal. **Não grave nada ainda**: o arquivo só é escrito depois do `y`, no passo 1 da Fase 3.
+5. Confira se o bloco `PHASE 1: PROJECT ANALYSIS` já apareceu na conversa. Se não apareceu, imprima-o agora, antes do relatório. Depois imprima o relatório completo no terminal. **Não grave nada ainda**: o arquivo só é escrito depois do `y`, no passo 1 da Fase 3.
 6. Imprima a pergunta abaixo. Depois **termine sua resposta e espere o usuário**:
 
 ```
@@ -116,9 +116,13 @@ Não faça mais nenhuma chamada de ferramenta depois da pergunta.
 
    Projeto com camadas parciais: reaproveite o que está certo (seção 8 das guidelines).
 4. **Refatorar.** Leia `refactoring-playbook.md` e aplique as transformações dos findings, na ordem recomendada do playbook.
-   - Valide o boot depois de cada grupo de transformações.
    - Remova os arquivos antigos que ficaram vazios ou foram substituídos.
    - Crie o `.env.example` com as variáveis novas.
+   - **Teste de boot**, obrigatório, depois de escrever todo o código e **antes** da rodada "depois", num comando separado e com as variáveis do banco descartável de `validation.md` na mesma linha:
+     - **Flask:** importe o módulo de entrada com o interpretador do projeto, por exemplo `<python do projeto> -c "import app"`. O `app.run` precisa estar sob `if __name__ == "__main__"`, para o import não abrir a porta;
+     - **Express:** carregue o composition root e crie a aplicação sem chamar `listen`, por exemplo `node -e "Promise.resolve(require('./src/<composition root>').createApp()).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); })"`, com o nome da função que o projeto usa.
+
+     Se o boot falhar, corrija e repita antes de seguir. Não há validação de boot entre os grupos de transformações: esta é a que vale.
 5. **Validar.** Faça a rodada "depois", a comparação, a checagem de 401 sem token e a reauditoria estática, conforme `validation.md`.
    - Corrija toda regressão e repita até não haver diferença fora da lista de mudanças intencionais.
 6. **Limpar.**
