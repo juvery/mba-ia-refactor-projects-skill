@@ -88,7 +88,7 @@ Leia cada um **no momento indicado**. Não carregue todos de uma vez.
    - ordenado de CRITICAL a LOW;
    - com a seção `Deprecated APIs`;
    - com os totais conferidos.
-5. Confira se o bloco `PHASE 1: PROJECT ANALYSIS` já apareceu na conversa. Se não apareceu, imprima-o agora, antes do relatório. Depois imprima o relatório completo no terminal. **Não grave nada ainda**: o arquivo só é escrito depois do `y`, no passo 1 da Fase 3.
+5. Monte a resposta final da Fase 2 nesta ordem: o bloco `PHASE 1: PROJECT ANALYSIS` com a lista dos arquivos contados, **repetido mesmo que já tenha saído na Fase 1**; o relatório completo; a pergunta do passo 6. No modo não interativo (`claude -p`), só a última mensagem chega ao usuário, e um bloco impresso antes, entre chamadas de ferramenta, se perde. **Não grave nada ainda**: o arquivo só é escrito depois do `y`, no passo 1 da Fase 3.
 6. Imprima a pergunta abaixo. Depois **termine sua resposta e espere o usuário**:
 
 ```
