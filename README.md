@@ -487,16 +487,17 @@ Uma quarta revisão independente conferiu o commit `839af9c`, agora executando a
 |---|---|---|---|
 | **M1.** Vinte cadastros simultâneos com o mesmo e-mail davam um 201, cinco 409 e catorze 500. O dado ficava íntegro. A skill gerava o mesmo defeito. | projeto 3 e skill | O model converte a violação de `UNIQUE` do e-mail em 409. A T12 ganhou a regra de unicidade. | `86f2832`, `b2861ee` |
 | **M2.** Na execução da revisão, a Fase 3 deixou um anônimo trocar a senha de outro usuário. O código publicado já respondia 401. | skill | AP-11 e T05 exigem o token também para senha e situação da conta, com exemplo; a autorização vem antes do e-mail repetido. `validation.md` repete essas alterações sem token. | `b2861ee`, `ea63071` |
-| **B1.** O bloco `PHASE 1` faltou em quatro execuções. No `claude -p`, só a última mensagem chega ao usuário, e o bloco tinha saído numa mensagem anterior. | skill | A resposta final da Fase 2 começa pelo bloco, repetido se já tiver saído. | `b0d312a` |
+| **B1.** O bloco `PHASE 1` faltou em quatro execuções. A causa não foi comprovada (ver abaixo). | skill | A resposta final da Fase 2 começa pelo bloco, repetido se já tiver saído: no `claude -p`, só essa mensagem chega ao usuário. | `b0d312a` |
 | **B2.** Texto com um surrogate isolado (`"a\ud800b"`) dava 500. | projetos 1 e 3, skill | 400 nos validadores de texto e no login. Regra na T11. | `86f2832`, `b2861ee` |
 | **B3.** `"x@y.com\n"` era aceito como e-mail. | projeto 3 | `fullmatch` no lugar de `match`. | `86f2832` |
 | **B4.** O README omitia ajustes manuais do projeto 3, falava em cerca de 1.900 linhas de skill e atribuía uma reexecução ao assistente em primeira pessoa. | README | Corrigido neste commit. | — |
 | **B5.** No Git Bash, `claude "/refactor-arch"` vira um caminho e a skill não carrega. | README | "Como Executar" orienta o PowerShell ou digitar `/refactor-arch` na sessão, e avisa por que não usar `MSYS_NO_PATHCONV=1`. | — |
-| **B6.** O `SKILL.md` mandava validar o boot depois de cada grupo de transformações, e nenhuma execução fazia isso. | skill | Teste de boot obrigatório, com banco descartável, antes da rodada "depois". | `b2861ee` |
+| **B6.** O `SKILL.md` mandava validar o boot depois de cada grupo de transformações, e nenhuma execução fazia isso. | skill | Teste de boot obrigatório, com banco descartável, numa chamada só dele, antes da rodada "depois". | `b2861ee`, `b1b88dc` |
 
-- **Duas correções precisaram de uma segunda volta.** Foram as execuções que mostraram isso:
-  - **B1:** a primeira versão (`b2861ee`) mandava imprimir o bloco antes de abrir o catálogo. Isso piorou o problema: nas duas execuções medidas, o bloco saiu numa mensagem intermediária e não chegou à resposta final.
+- **Três correções precisaram de uma segunda volta.** Foram as execuções que mostraram isso:
+  - **B1:** a primeira versão (`b2861ee`) mandava imprimir o bloco antes de abrir o catálogo, e o bloco faltou na resposta final nas três execuções medidas. Na única com a conversa inteira gravada, o bloco não aparece em mensagem nenhuma, e a resposta final diz que ele "já apareceu acima": o modelo acreditou ter impresso o bloco. A causa das omissões do parecer, gravadas só com a mensagem final, continua sem comprovação. A versão `b0d312a` não depende dela: exige o bloco na própria resposta final.
   - **M2:** na execução completa com `b2861ee`, a aplicação gerada respondia 401, mas a checagem da skill não provava. A repetição sem token reenvia o corpo depois da chamada com token, quando papel e situação já têm o valor novo, e a alteração vira um no-op com 200. A versão `ea63071` faz o plano devolver o valor original logo em seguida.
+  - **B6:** com `ea63071`, o teste de boot veio antes da rodada "depois", mas encadeado com ela no mesmo comando (`|| exit 1`). A versão `b1b88dc` pede uma chamada de ferramenta só para o boot.
 - **Testes nos projetos.**
   - **Projeto 3:**
     - em três rodadas de 20 cadastros simultâneos, um 201, dezenove 409, nenhum 500 e um usuário gravado;
@@ -516,7 +517,13 @@ Uma quarta revisão independente conferiu o commit `839af9c`, agora executando a
     - o bloco `PHASE 1` saiu na resposta final;
     - sem token, a skill obteve 401 em todas as mudanças reais, inclusive no cadastro com papel de administrador, e 200 só nas linhas que devolvem o valor original;
     - a aplicação gerada também passou nos testes de M1, M2, B2 e B3;
-    - o teste de boot veio antes da rodada "depois" e a interromperia se falhasse, mas desta vez na mesma chamada da ferramenta, com `|| exit 1`, e não num comando separado.
+    - o teste de boot veio antes da rodada "depois" e a interromperia se falhasse, mas na mesma chamada da ferramenta, com `|| exit 1`.
+  - **Execução completa no projeto 3, versão `b1b88dc`, a final:**
+    - o bloco `PHASE 1` saiu na resposta final, e nada foi gravado antes do `y`;
+    - o teste de boot veio numa chamada só dele, e a rodada "depois", na seguinte;
+    - a rodada comparou 89 chamadas;
+    - sem token, 401 em todas as mudanças reais, e 200 só nas duas linhas que devolvem o valor original;
+    - a aplicação gerada passou nos testes de M1, M2, B2 e B3.
   - O código publicado não foi substituído pelo gerado nessas execuções, e os relatórios em `reports/` não mudaram.
 - **Não testado:**
   - a Fase 3 da versão final nos projetos 1 e 2;
