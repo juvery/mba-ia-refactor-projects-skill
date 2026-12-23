@@ -75,6 +75,9 @@ N	MÉTODO	CAMINHO	CORPO_JSON_OU_-	ADMIN
   6. por último, rotas destrutivas globais (reset).
 - **Rotas administrativas** (as do AP-05): use `ADMIN` = `sim`. Na rodada "depois", elas recebem o token e, em seguida, são chamadas sem ele.
 - **Alterações protegidas pela T05** (papel, senha ou situação de uma conta existente): também `ADMIN` = `sim`, uma linha para cada campo. Sem o token, a rodada "depois" espera 401.
+  - A repetição sem token reenvia o mesmo corpo **depois** da chamada com token. Papel e situação já estarão com o valor gravado, e a alteração vira um no-op que pode responder 200 sem provar nada. Por isso, logo depois de cada linha que muda papel ou situação, ponha outra linha `ADMIN` = `sim` que devolve o valor original. A repetição sem token da primeira encontra o valor original e precisa dar 401. A da segunda é um no-op, e o 200 dela é esperado: registre-o assim na validação.
+  - A senha muda a cada chamada, então a repetição sem token dela sempre precisa dar 401.
+  - No cadastro com papel privilegiado, a repetição sem token encontra o e-mail já gravado. Ela precisa dar 401, e não 409: a autorização é checada antes do e-mail repetido (T05).
 - **Findings de validação:** inclua a chamada que dispara cada um (por exemplo, um valor negativo). Ela deve mudar de comportamento, e a mudança vai para a lista do resumo.
 - **Banco remoto** (URL de servidor, não arquivo local): não ponha no plano chamadas que alteram ou apagam dados. Valide o boot e as leituras, e registre a limitação no resumo.
 

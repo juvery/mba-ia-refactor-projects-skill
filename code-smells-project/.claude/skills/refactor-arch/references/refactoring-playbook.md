@@ -293,6 +293,8 @@ module.exports = (adminToken) => (req, res, next) => {
 
 O cadastro público continua aceitando a senha da própria conta nova. A alteração anônima de nome e e-mail de outra conta fica como pendência declarada do AP-11.
 
+Cheque a autorização **antes** das regras de negócio, como e-mail repetido: sem token, a resposta é sempre 401, e não 409 ou 400.
+
 ```python
 # Antes: o PUT grava papel, senha e situação vindos do corpo
 #   -> qualquer um vira admin, troca a senha de outro cliente ou desativa a conta dele
