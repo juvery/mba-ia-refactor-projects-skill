@@ -101,11 +101,11 @@ Por que cada um importa:
 
 ## Construção da Skill
 
-A skill está em `.claude/skills/refactor-arch/`, com uma cópia idêntica em cada um dos três projetos. São um `SKILL.md` e seis arquivos de referência, com cerca de 1.900 linhas no total.
+A skill está em `.claude/skills/refactor-arch/`, com uma cópia idêntica em cada um dos três projetos. São um `SKILL.md` e seis arquivos de referência, com 2.065 linhas no total.
 
 ### Estrutura do `SKILL.md` e das referências
 
-O `SKILL.md` tem 141 linhas e três partes:
+O `SKILL.md` tem 145 linhas e três partes:
 
 1. **Metadados.** `disable-model-invocation: true` faz a skill rodar só quando chamada com `/refactor-arch`, nunca por iniciativa do modelo. `allowed-tools` libera sem pergunta apenas ferramentas de leitura, que são o que as Fases 1 e 2 usam.
 2. **Regras invioláveis, no topo.** Nenhum arquivo do projeto muda antes do `y`, nem o relatório: ele é impresso na Fase 2 e gravado só depois da resposta. Todo finding tem arquivo e linha conferidos. O contrato da API é preservado, e toda mudança de comportamento cita o finding que a justifica. O comando de execução original continua funcionando. O código original e os dados locais vão para backup. A aplicação sobe só em `127.0.0.1`. Nenhum processo que a skill não iniciou é encerrado. Nenhuma dependência nova é adicionada. Nenhuma verificação é marcada como feita sem ter sido executada.
@@ -114,11 +114,11 @@ O `SKILL.md` tem 141 linhas e três partes:
 | Referência | Linhas | Lida em | Conteúdo |
 |---|---|---|---|
 | `project-analysis.md` | 142 | Fase 1 | detecção de linguagem, framework, banco, domínio e arquitetura; quais arquivos contar; formato do bloco `PHASE 1` |
-| `anti-patterns-catalog.md` | 287 | Fase 2 | 24 anti-patterns com severidade, sinais de detecção em Python e JavaScript e a transformação que os corrige |
+| `anti-patterns-catalog.md` | 288 | Fase 2 | 24 anti-patterns com severidade, sinais de detecção em Python e JavaScript e a transformação que os corrige |
 | `audit-report-template.md` | 88 | Fase 2 | formato do relatório, ordenação, regras de linha e numeração automática em `reports/`, sem sobrescrever relatório anterior |
 | `mvc-guidelines.md` | 156 | Fase 3 | camadas, regra de dependência, estrutura-alvo por stack, configuração, erros e o caso de projeto com camadas parciais |
-| `refactoring-playbook.md` | 855 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
-| `validation.md` | 359 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
+| `refactoring-playbook.md` | 882 | Fase 3 | transformações T01 a T16, todas com código de antes e depois em Python e JavaScript |
+| `validation.md` | 364 | Fase 3 | pasta de trabalho, inventário de rotas, plano de requisições, bancos descartáveis, script de rodada, comparação, reauditoria e resumo final |
 
 O playbook usa um domínio neutro (eventos, reservas e clientes), diferente dos três projetos. Assim a skill aprende a transformação, e não a solução de um projeto específico. Uma busca no texto da skill confirmou que nenhum nome de tabela, rota ou classe dos projetos aparece na skill.
 
@@ -169,7 +169,7 @@ Depois de refatorar, roda o mesmo plano, compara as respostas e exige que toda d
 - **Rede.** Os originais escutam em `0.0.0.0`, e os Flask ainda sobem com o depurador ligado. A regra de subir só em `127.0.0.1` foi escrita primeiro para o Flask. Antes do projeto 2, foi estendida ao Node.js com o módulo `localhost-only.js` (commit `47e9a69`).
 - **Porta ocupada.** Na preparação do projeto 2, a porta 3000 estava ocupada por outro programa. A skill foi escrita para parar e avisar nesse caso, nunca para encerrar o processo de outro programa.
 - **Decisão de produto.** No projeto 2, a skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também matrículas e pagamentos. Ela mesma pediu confirmação disso antes do commit, porque a receita do relatório cai. A decisão foi trocar por anonimização, num commit manual e separado (ver Resultados).
-- **Desvios observados nas execuções.** Na execução do projeto 3, a skill não imprimiu o bloco `PHASE 1` e foi direto ao relatório. Uma reexecução das Fases 1 e 2, em 22/12/2026, imprimiu o bloco (ver Resultados). Nas três execuções, o boot foi validado só no fim da refatoração, e não depois de cada grupo de transformações, como o `SKILL.md` pede. A validação final passou nos três, mas os desvios ficam registrados no checklist.
+- **Desvios observados nas execuções.** Na execução do projeto 3, a skill não imprimiu o bloco `PHASE 1` e foi direto ao relatório. Uma reexecução das Fases 1 e 2, em 22/12/2026, imprimiu o bloco (ver Resultados). Nas três execuções, o boot foi validado só no fim da refatoração, e não depois de cada grupo de transformações, como o `SKILL.md` pedia. A validação final passou nos três, mas os desvios ficam registrados no checklist. A skill corrigida trocou essa instrução por um teste de boot obrigatório antes da rodada "depois" (`b2861ee`) e passou a abrir a resposta final da Fase 2 com o bloco `PHASE 1` (`b0d312a`). Ver "Quarta revisão".
 
 ## Resultados
 
@@ -177,11 +177,11 @@ A skill foi executada uma vez em cada projeto, em 21/12/2026, com o Claude Code.
 
 | Projeto | Commit do resultado |
 |---|---|
-| `code-smells-project` | `6eba9b6` |
+| `code-smells-project` | `6eba9b6`, mais o ajuste manual `86f2832` |
 | `ecommerce-api-legacy` | `f412bda`, mais os ajustes manuais `1606ad8` e `7dcbe28` |
-| `task-manager-api` | `e309896`, mais o ajuste manual `4334f53` |
+| `task-manager-api` | `e309896`, mais os ajustes manuais `4334f53`, `283eeb7`, `839af9c` e `86f2832` |
 
-Nenhum resultado foi editado à mão, com exceção do ajuste `1606ad8`, explicado em Mudanças de comportamento, e dos ajustes `7dcbe28` e `4334f53`, que vieram da revisão independente descrita no fim desta seção.
+Nenhum resultado foi editado à mão, com exceção do ajuste `1606ad8`, explicado em Mudanças de comportamento, e dos ajustes que vieram das revisões independentes descritas no fim desta seção: `7dcbe28` no projeto 2; `4334f53`, `283eeb7` e `839af9c` no projeto 3; e `86f2832` nos projetos 1 e 3.
 
 ### Resumo das auditorias
 
@@ -286,9 +286,9 @@ Toda diferença de resposta está ligada a um finding e foi listada pela skill e
   - entradas inválidas respondem 400, e não 500;
   - todos os erros saem em JSON;
   - a aplicação sobe em `127.0.0.1` com debug desligado.
-- **`code-smells-project`:** cancelar um pedido devolve o estoque, alterar um pedido inexistente responde 404 e excluir um produto já vendido responde 409.
+- **`code-smells-project`:** cancelar um pedido devolve o estoque, alterar um pedido inexistente responde 404 e excluir um produto já vendido responde 409. Depois do ajuste `86f2832`, texto que não cabe em UTF-8 (um surrogate isolado, como `\ud800`) responde 400 no cadastro de produto e de usuário e no login; o original respondia 500.
 - **`ecommerce-api-legacy`:** o checkout é uma transação única, e um cartão recusado não grava mais o usuário. O relatório financeiro tem ordem fixa e é montado com uma única consulta.
-- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar. O original respondia 404 para fração e texto, aceitava `true` como o id 1 e gravava 0 para `0` e `false`. Depois do ajuste `283eeb7`, texto vazio também responde 400 (o original o gravava no campo), e só `null` desfaz o vínculo. Id acima do maior inteiro do SQLite responde 400 no corpo e nos filtros da busca, e 404 no caminho da URL; no original, os dois casos davam 500.
+- **`task-manager-api`:** só um administrador atribui o papel `admin` ou `manager` e troca senha, papel ou situação de um usuário. O CORS fica desligado até `CORS_ORIGINS` ser definido. Depois do ajuste `4334f53`, `user_id` e `category_id` que não são inteiro positivo (fração, booleano, zero, negativo, texto) respondem 400 sem gravar. O original respondia 404 para fração e texto, aceitava `true` como o id 1 e gravava 0 para `0` e `false`. Depois do ajuste `283eeb7`, texto vazio também responde 400 (o original o gravava no campo), e só `null` desfaz o vínculo. Id acima do maior inteiro do SQLite responde 400 no corpo e nos filtros da busca, e 404 no caminho da URL; no original, os dois casos davam 500. Depois do ajuste `839af9c`, id em texto com mais de 4.300 dígitos também responde 400. Depois do ajuste `86f2832`: e-mail repetido em cadastros ou alterações simultâneos responde 409, onde o original e a refatoração da skill davam 500 para parte das requisições; texto que não cabe em UTF-8 responde 400 em título, descrição, tags, nome, senha, categoria e login, onde o original dava 500; e e-mail terminado em quebra de linha responde 400, que o original gravava.
 
 **Ajuste manual no projeto 2 (`1606ad8`).** A skill corrigiu os registros órfãos fazendo a exclusão de usuário apagar também as matrículas e os pagamentos, e pediu confirmação disso. Apagar pagamento altera o histórico financeiro: na baseline, a receita do relatório caiu de 1.991 para 497. A exclusão passou a anonimizar o usuário, limpando nome, e-mail e senha e mantendo matrículas e pagamentos. Com isso, o relatório depois da exclusão voltou a ser idêntico ao do original, com o aluno como "Unknown" e a receita intacta, mas sem dado pessoal retido.
 
@@ -418,7 +418,7 @@ Depois do commit `92322f6`, uma revisão independente leu a skill e, segundo o p
   - **Projeto 2:** o rollback de um checkout não desfaz mais a anonimização, e a leitura feita durante a transação não vê a venda provisória. Dez checkouts simultâneos com o mesmo e-mail criam um usuário.
   - **Projeto 3:** fração, booleano, zero, negativo e texto respondem 400, e nada é gravado.
   - **Script de rodada revisado:** foi executado contra um servidor descartável em `127.0.0.1`. Encerrou o próprio processo e liberou a porta, e uma falha de boot foi detectada na hora.
-- **Limite.** As três execuções completas da skill foram feitas com a versão anterior. A skill corrigida rodou só as Fases 1 e 2 do projeto 3 (ver "Reexecução das Fases 1 e 2 no projeto 3"); a Fase 3 não foi repetida.
+- **Limite.** As três execuções completas que geraram o código publicado foram feitas em 21/12/2026, com a versão da skill daquela data. Depois desta revisão, a skill corrigida rodou só as Fases 1 e 2 do projeto 3 (ver "Reexecução das Fases 1 e 2 no projeto 3"). As execuções completas posteriores, sempre em cópias descartáveis, estão em "Quarta revisão".
 - **Também apontado:** a falta do bloco `PHASE 1` na execução do projeto 3. Resolvido pela reexecução descrita em "Reexecução das Fases 1 e 2 no projeto 3".
 - **Pontos herdados que ficaram como estavam.** No projeto 1, `preco_max=0` é ignorado na busca, e o resumo de vendas soma pedidos cancelados. Os dois comportamentos já existiam no original.
 
@@ -447,7 +447,7 @@ Uma segunda revisão independente conferiu o commit `621dbac`. Ela confirmou as 
 
 ### Reexecução das Fases 1 e 2 no projeto 3
 
-Para suprir o bloco `PHASE 1` que faltou na execução de 21/12/2026, a skill revisada (commit `29d46b9`) foi executada de novo em 22/12/2026, numa cópia limpa do repositório original (`6d1ce62`). Dessa vez a execução foi feita por mim, o assistente, com `claude -p "/refactor-arch"` no PowerShell, sem interface. Nesse modo a execução termina na pergunta da Fase 2 e ninguém responde `y`, o que equivale a responder `n`.
+Para suprir o bloco `PHASE 1` que faltou na execução de 21/12/2026, a skill revisada (commit `29d46b9`) foi executada de novo em 22/12/2026, numa cópia limpa do repositório original (`6d1ce62`). Dessa vez a reexecução foi feita pelo Claude Code, em modo não interativo, com `claude -p "/refactor-arch"` no PowerShell. Nesse modo a execução termina na pergunta da Fase 2 e ninguém responde `y`, o que equivale a responder `n`.
 
 ```
 ================================
@@ -479,6 +479,50 @@ Uma terceira revisão independente conferiu o commit `9ccbd1c`, recomendou a ent
 
 - **Testes:** criação e atualização com os dois campos, número de 4.301 dígitos no JSON, zeros à esquerda e o filtro de `/tasks/search` respondem 400; o caminho da URL responde 404; `null` continua desfazendo o vínculo, um id válido continua gravando, e as dez tarefas do seed ficam intactas. A baseline do projeto 3 repetiu as 54 respostas da versão anterior, exceto o horário do `/health`.
 
+### Quarta revisão
+
+Uma quarta revisão independente conferiu o commit `839af9c`, agora executando a skill por inteiro nos três projetos. O parecer foi "apto com ressalvas": todos os critérios de aceite atendidos, com dois achados médios e seis baixos. Todos foram reproduzidos aqui antes da correção.
+
+| Achado | Onde | Correção | Commit |
+|---|---|---|---|
+| **M1.** Vinte cadastros simultâneos com o mesmo e-mail davam um 201, cinco 409 e catorze 500. O dado ficava íntegro. A skill gerava o mesmo defeito. | projeto 3 e skill | O model converte a violação de `UNIQUE` do e-mail em 409. A T12 ganhou a regra de unicidade. | `86f2832`, `b2861ee` |
+| **M2.** Na execução da revisão, a Fase 3 deixou um anônimo trocar a senha de outro usuário. O código publicado já respondia 401. | skill | AP-11 e T05 exigem o token também para senha e situação da conta, com exemplo; a autorização vem antes do e-mail repetido. `validation.md` repete essas alterações sem token. | `b2861ee`, `ea63071` |
+| **B1.** O bloco `PHASE 1` faltou em quatro execuções. No `claude -p`, só a última mensagem chega ao usuário, e o bloco tinha saído numa mensagem anterior. | skill | A resposta final da Fase 2 começa pelo bloco, repetido se já tiver saído. | `b0d312a` |
+| **B2.** Texto com um surrogate isolado (`"a\ud800b"`) dava 500. | projetos 1 e 3, skill | 400 nos validadores de texto e no login. Regra na T11. | `86f2832`, `b2861ee` |
+| **B3.** `"x@y.com\n"` era aceito como e-mail. | projeto 3 | `fullmatch` no lugar de `match`. | `86f2832` |
+| **B4.** O README omitia ajustes manuais do projeto 3, falava em cerca de 1.900 linhas de skill e atribuía uma reexecução ao assistente em primeira pessoa. | README | Corrigido neste commit. | — |
+| **B5.** No Git Bash, `claude "/refactor-arch"` vira um caminho e a skill não carrega. | README | "Como Executar" orienta o PowerShell ou digitar `/refactor-arch` na sessão, e avisa por que não usar `MSYS_NO_PATHCONV=1`. | — |
+| **B6.** O `SKILL.md` mandava validar o boot depois de cada grupo de transformações, e nenhuma execução fazia isso. | skill | Teste de boot obrigatório, com banco descartável, antes da rodada "depois". | `b2861ee` |
+
+- **Duas correções precisaram de uma segunda volta.** Foram as execuções que mostraram isso:
+  - **B1:** a primeira versão (`b2861ee`) mandava imprimir o bloco antes de abrir o catálogo. Isso piorou o problema: nas duas execuções medidas, o bloco saiu numa mensagem intermediária e não chegou à resposta final.
+  - **M2:** na execução completa com `b2861ee`, a aplicação gerada respondia 401, mas a checagem da skill não provava. A repetição sem token reenvia o corpo depois da chamada com token, quando papel e situação já têm o valor novo, e a alteração vira um no-op com 200. A versão `ea63071` faz o plano devolver o valor original logo em seguida.
+- **Testes nos projetos.**
+  - **Projeto 3:**
+    - em três rodadas de 20 cadastros simultâneos, um 201, dezenove 409, nenhum 500 e um usuário gravado;
+    - em cinco rodadas de 10 alterações simultâneas, um 200 e nove 409;
+    - o surrogate responde 400 em título, descrição, tags, nome, senha, categoria e nas duas entradas do login, sem gravar nada;
+    - o e-mail com quebra de linha responde 400 no cadastro e na alteração;
+    - `"Ação 🚀"` continua aceito.
+  - **Projeto 1:** o surrogate responde 400 no produto, no cadastro e no login, e o texto válido continua aceito.
+  - **Baselines:** 47 de 47 no projeto 1 e 54 de 54 no projeto 3, iguais às do `839af9c`, desconsiderando os campos gerados pelo relógio. As rotas continuam 19 e 22.
+- **Execuções da skill.** Todas foram feitas em cópias descartáveis do repositório base (`6d1ce62`), pelo PowerShell, com `claude -p` e o modelo Claude Opus 5.6.
+  - **Fases 1 e 2 com a versão `b0d312a`:** sete execuções, cinco no projeto 1 (três delas numa pasta abaixo de um `CLAUDE.md`) e uma em cada um dos outros. Nas sete, o bloco `PHASE 1` saiu na resposta final, antes do relatório, e a resposta terminou na pergunta. Nenhuma tentou gravar arquivo, e o `git status` não mudou. Os totais foram 24 ou 25 no projeto 1, 22 no projeto 2 e 18 no projeto 3.
+  - **Execução completa no projeto 3, versão `b2861ee`:**
+    - o teste de boot veio num comando próprio, antes da rodada "depois";
+    - a rodada comparou 99 chamadas;
+    - a aplicação gerada passou nos testes de M1, M2, B2 e B3 acima.
+  - **Execução completa no projeto 3, versão `ea63071`:**
+    - o bloco `PHASE 1` saiu na resposta final;
+    - sem token, a skill obteve 401 em todas as mudanças reais, inclusive no cadastro com papel de administrador, e 200 só nas linhas que devolvem o valor original;
+    - a aplicação gerada também passou nos testes de M1, M2, B2 e B3;
+    - o teste de boot veio antes da rodada "depois" e a interromperia se falhasse, mas desta vez na mesma chamada da ferramenta, com `|| exit 1`, e não num comando separado.
+  - O código publicado não foi substituído pelo gerado nessas execuções, e os relatórios em `reports/` não mudaram.
+- **Não testado:**
+  - a Fase 3 da versão final nos projetos 1 e 2;
+  - o modo interativo;
+  - Linux e macOS.
+
 ## Como Executar
 
 ### Pré-requisitos
@@ -493,12 +537,14 @@ Uma terceira revisão independente conferiu o commit `9ccbd1c`, recomendou a ent
 
 A skill já está em `.claude/skills/refactor-arch/` dentro de cada projeto. Para refazer a execução sobre o código original, use um clone novo do [repositório base](https://github.com/devfullcycle/mba-ia-refactor-projects-skill) e copie para dentro dele a pasta `.claude/` de cada projeto deste repositório. Neste repositório, os projetos já estão refatorados.
 
-Em cada projeto, abra o Claude Code na pasta dele e chame a skill:
+Em cada projeto, abra o Claude Code na pasta dele e chame a skill. No Windows, use o PowerShell:
 
-```bash
+```powershell
 cd code-smells-project      # ou ecommerce-api-legacy, ou task-manager-api
 claude "/refactor-arch"
 ```
+
+Também funciona abrir o `claude` na pasta do projeto e digitar `/refactor-arch` na sessão. **No Git Bash, não passe o comando como argumento:** o Git Bash converte `/refactor-arch` no caminho `C:/Program Files/Git/refactor-arch`, e a skill não carrega. Não contorne com `MSYS_NO_PATHCONV=1`: a variável é herdada pelos comandos da Fase 3 e quebra o `taskkill //PID` com que o script de rodada encerra os servidores. O Git Bash continua necessário, mas só para a skill executar o script da Fase 3, o que ela faz sozinha.
 
 1. A skill imprime a análise (Fase 1) e o relatório de auditoria (Fase 2) e pergunta `Proceed with refactoring (Phase 3)? [y/n]`. Até aqui, nada é gravado.
 2. Responda `y` para refatorar: a skill grava o relatório em `reports/audit-project-N.md`, com o próximo número livre, e segue para a Fase 3. Qualquer outra resposta encerra sem gravar nada.
